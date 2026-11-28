@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const state={file:null,objectKey:null,jobId:null,uploading:false,polling:false,previewUrl:null,uploadTestFailed:false,multipartSession:null,segments:[],recapBaseName:"AHM_Movies",downloadBatchId:""};
 const allowed=new Set(["video/mp4","video/quicktime","video/x-matroska","video/webm","video/mpeg"]);
 const bytes=n=>n<1024**3?(n/1024**2).toFixed(1)+" MB":(n/1024**3).toFixed(2)+" GB";
-function safeFilename(name){return String(name||"AHM_Movies").replace(/\.[^.]+$/,"").replace(/[^a-z0-9_-]+/gi,"_").replace(/^_+|_+$/g,"")||"AHM_Movies";}
+function randomBatchCode(){const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let code="";for(let i=0;i<4;i++)code+=chars[Math.floor(Math.random()*chars.length)];return code;}
 function status(message,type=""){$("jobStatus").textContent=message;$("jobStatus").className="job-status "+type;}
 function setConnection(label,ok){$("connection").textContent=label;$("connection").className="status-pill "+(ok?"online":"offline");}
 async function api(url,options={}){const r=await fetch(url,options);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Request failed ("+r.status+")");return d;}
@@ -185,8 +185,8 @@ async function startJob(){
  try{
   status("Preparing secure upload…");await upload();
   const settings={targetMinutes:Number($("length").value),language:$("language").value,voice:$("voice").value,pace:Number($("pace").value)};
-  state.recapBaseName=safeFilename(state.file.name);
-  state.downloadBatchId=Date.now().toString(36);
+  state.recapBaseName=randomBatchCode();
+  state.downloadBatchId=randomBatchCode()+"_"+Date.now().toString(36);
   const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({objectKey:state.objectKey,filename:state.file.name,settings})});
   state.jobId=job.id||job.job_id;state.uploading=false;state.polling=true;updateStart();
   status("Movie accepted. Full-film analysis has started.","success");$("startBtn").textContent="Recap processing…";await poll();
@@ -254,9 +254,9 @@ $("segmentStartBtn").addEventListener("click",async()=>{
    try{localStorage.setItem(manifestKey,JSON.stringify({identities,keys}));}catch{}
   }
   const settings={targetMinutes:Number($("length").value),language:$("language").value,voice:$("voice").value,pace:Number($("pace").value)};
-  const cleanName=safeFilename(state.segments[0].name.replace(/[_-]?\d+\.[^.]+$/,"")||"Split_movie");
+  const cleanName=randomBatchCode();
   state.recapBaseName=cleanName;
-  state.downloadBatchId=Date.now().toString(36);
+  state.downloadBatchId=randomBatchCode()+"_"+Date.now().toString(36);
   const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({segmentKeys:keys,filename:cleanName,settings})});
   state.jobId=job.id||job.job_id;state.uploading=false;state.polling=true;
   try{localStorage.removeItem(manifestKey);}catch{}
