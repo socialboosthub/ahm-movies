@@ -240,27 +240,43 @@ Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,e
  result=await ask(prompt,"You are an expert movie recap editor. Preserve plot truth, maintain chronological continuity and include the entire ending. Return only the requested structured data.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
  segments=result.get("segments",[])
  valid=collect_valid(segments)
- if len(valid)<12:
+ if len(valid)<36:
   print("AHM_RECAP_TIMESTAMP_REPAIR","initial_segments",len(segments),"valid_segments",len(valid),flush=True)
   repair_prompt=prompt+f"""
 
-REPAIR REQUIREMENT: The previous attempt did not provide enough usable source timestamps. Return EXACTLY 15 complete scenes, five for each part. Copy source_start values from numeric timestamps in the supplied timestamped evidence; do not invent timestamps or use timestamps outside 0..{duration:.1f}. For every scene set source_end later than source_start, 5-25 seconds after it, and no later than {duration:.1f}. Keep all 15 scenes in chronological story order. Keep narration concise enough to fit the response limit. Include every required JSON field."""
-  repaired=await ask(repair_prompt,"You are an expert movie recap editor. Return complete valid source-timestamped scenes. Preserve plot truth, chronological continuity and the actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
+REPAIR REQUIREMENT: Return EXACTLY 36 complete scenes, 12 per episode. Each narration must be 26-34 words in 2-3 complete sentences. Each episode should target 300-360 words and never exceed 420. Keep chronology, grounded timestamps, clip windows 8-18 seconds, and actual ending. Return every required field."""
+  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Preserve plot truth, clear chronological continuity, detailed storytelling, source timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
- if len(valid)<12:
-  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes, but at least 12 are required. The movie was not rendered; retry the recap.")
+ if len(valid)<36:
+  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes; 36 scenes are required. Movie was not rendered.")
  # Put every recap scene in original-film time order before rendering. This prevents
  # a later plot event from being narrated over footage from an earlier scene.
  valid.sort(key=lambda x:x["source_start"])
- # Rebuild the three episode boundaries from that chronological sequence so
- # the exported parts cannot jump backwards in the movie timeline.
- for index,scene in enumerate(valid):
-  scene["part"]=min(3,(index*3)//len(valid)+1)
+ # Keep model-assigned episode boundaries when valid; otherwise repartition chronologically.
  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
- if any(counts[p]<3 for p in (1,2,3)):
-  raise RuntimeError("The recap plan did not create three complete story parts. Retry the job.")
+ parts_in_order=[int(x["part"]) for x in valid]
+ if any(counts[p]!=12 for p in (1,2,3)) or parts_in_order!=sorted(parts_in_order):
+  print("AHM_EPISODE_BOUNDARY_REPAIR",counts,flush=True)
+  for index,scene in enumerate(valid):scene["part"]=min(3,index//12+1)
+ counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
+ if any(counts[p]!=12 for p in (1,2,3)):
+  raise RuntimeError("Recap must contain exactly 12 chronological scenes per episode.")
+ def episode_words(items):
+  return {p:sum(len(str(x.get("narration","")).split()) for x in items if int(x.get("part",1))==p) for p in (1,2,3)}
+ wc=episode_words(valid)
+ if any(wc[p]<260 or wc[p]>420 for p in (1,2,3)):
+  repair_prompt=prompt+f"""
+NARRATION LENGTH REPAIR: Previous word totals were {wc}. Return exactly 36 scenes (12 per episode). Each episode 280-390 narration words, never over 420; each scene 26-34 words in 2-3 complete sentences. Explain characters, motives, cause/effect and transitions; include actual ending."""
+  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
+  valid=collect_valid(repaired.get("segments",[]));valid.sort(key=lambda x:x["source_start"])
+  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
+  if any(counts[p]!=12 for p in (1,2,3)):
+   for index,scene in enumerate(valid):scene["part"]=min(3,index//12+1)
+  wc=episode_words(valid)
+  if len(valid)!=36 or any(wc[p]<260 or wc[p]>420 for p in (1,2,3)):
+   raise RuntimeError(f"Recap length/scene quality check failed: words {wc}, scenes {counts}. Refusing short recap export.")
  # Anchor the final shot to the last spoken story evidence, avoiding unrelated end credits.
  ending=max((x for x in valid if x["part"]==3),key=lambda x:x["source_start"])
  ending_anchor=float(rows[-1]["start"]) if rows else duration
@@ -454,7 +470,7 @@ async def process(job_id,payload):
    await visually_match_scene(movie,scene,duration)
    update(job_id,stage=f"Visual matching · scene {index+1}/{total_visual_scenes}",progress=42+int((index+1)/total_visual_scenes*3))
   (tmp/"recap_script.json").write_text(json.dumps(recap,ensure_ascii=False,indent=2),encoding="utf-8")
-  clips={1:[],2:[],3:[]};clip_durations={1:[],2:[],3:[]};durations={1:0,2:0,3:0};total=len(recap["segments"])
+  clips={1:[],2:[],3:[]};clip_durations={1:[],2:[],3:[]};durations={1:0,2:0,3:0};voice_durations={1:0.0,2:0.0,3:0.0};total=len(recap["segments"])
   for i,scene in enumerate(recap["segments"]):
    narration=str(scene.get("narration","")).strip()
    if not narration:continue
@@ -464,13 +480,15 @@ async def process(job_id,payload):
    await tts(narration,voice,float(settings.get("pace",1)),audio_file)
    subtitles(audio_file,narration,srt)
    voice_seconds=float(run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio_file)]).strip())
+   part=int(scene["part"]);voice_durations[part]+=voice_seconds
+   if voice_durations[part]>180:raise RuntimeError(f"Episode {part} narration exceeds 3 minutes ({voice_durations[part]:.1f}s); refusing export.")
    clip_start=float(scene["source_start"]);clip_end=float(scene["source_end"])
    needed=voice_seconds+0.25
    if clip_end-clip_start<needed:
     clip_end=min(duration,clip_start+needed)
     if clip_end-clip_start<needed:clip_start=max(0,clip_end-needed)
    render(movie,audio_file,srt,clip_start,clip_end,clip,False)
-   part=int(scene["part"]);clips[part].append(clip)
+   clips[part].append(clip)
    clip_seconds=float(run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(clip)]).strip())
    clip_durations[part].append(clip_seconds)
    durations[part]+=clip_seconds
@@ -532,7 +550,8 @@ async def process(job_id,payload):
    if not video_stream or not audio_stream or video_stream.get("width")!=1080 or video_stream.get("height")!=1440:
     raise RuntimeError(f"Part {part} failed final video/audio/resolution quality checks.")
    seconds=int(float(qc["format"]["duration"]))
-   if seconds<20:raise RuntimeError(f"Part {part} is unexpectedly short; refusing to export an incomplete episode.")
+   if seconds<105:raise RuntimeError(f"Part {part} is too short ({seconds}s). Minimum target is 1:45; refusing to export.")
+   if seconds>180:raise RuntimeError(f"Part {part} exceeds 3 minutes ({seconds}s); refusing to export.")
    s3.upload_file(str(out),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"video/mp4"})
    episodes.append({"title":f"Part {part}","part":part,"duration":f"{seconds//60}:{seconds%60:02}","download_url":download_url(s3,key)})
   update(job_id,status="completed",stage="Three recap episodes ready",progress=100,episodes=episodes,recap_script=recap)
