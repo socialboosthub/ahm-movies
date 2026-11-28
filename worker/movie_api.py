@@ -218,9 +218,9 @@ async def plan_recap(rows,duration,settings):
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
  prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
 Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
-Produce EXACTLY 36 narration scenes: 12 scenes per episode. Each scene narration should be 26-34 words, 2-3 natural sentences, not fragments. Each episode should target 300-360 words, never exceed 420. Each episode should aim for 2:00-2:50. Do not rush; add clear explanation and transitions instead of shrinking the story. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
+Produce 24-30 narration scenes total, aiming for 27 (about 9 per episode), but do not sacrifice story clarity to hit an exact count. Each scene narration should be 28-40 words in 2-3 complete natural sentences. Each episode should target about 260-360 spoken words (roughly 2-3 minutes at natural narration), with a hard 3-minute voice limit during rendering. Do not compress the plot into fragments or skip important cause-and-effect. If the film's evidence supports fewer scenes, provide at least 24 well-grounded scenes rather than inventing or returning invalid timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
-Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Keep the 12 scenes assigned to each episode in continuous chronological story sections.
+Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three continuous chronological story episodes with roughly equal story coverage, about 8-10 scenes per episode.
 Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
@@ -240,43 +240,45 @@ Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,e
  result=await ask(prompt,"You are an expert movie recap editor. Preserve plot truth, maintain chronological continuity and include the entire ending. Return only the requested structured data.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
  segments=result.get("segments",[])
  valid=collect_valid(segments)
- if len(valid)<36:
+ if len(valid)<24:
   print("AHM_RECAP_TIMESTAMP_REPAIR","initial_segments",len(segments),"valid_segments",len(valid),flush=True)
   repair_prompt=prompt+f"""
 
-REPAIR REQUIREMENT: Return EXACTLY 36 complete scenes, 12 per episode. Each narration must be 26-34 words in 2-3 complete sentences. Each episode should target 300-360 words and never exceed 420. Keep chronology, grounded timestamps, clip windows 8-18 seconds, and actual ending. Return every required field."""
+REPAIR REQUIREMENT: Return at least 24 grounded scenes total, approximately 8-10 per episode. Narration must use 28-40 words per scene, 2-3 complete sentences with story context and cause/effect. Aim for 260-360 words per episode, but do not invent events or invalid timestamps to meet counts. Keep chronology, clip windows 8-18 seconds and include the actual ending. Return every required field."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Preserve plot truth, clear chronological continuity, detailed storytelling, source timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
- if len(valid)<36:
-  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes; 36 scenes are required. Movie was not rendered.")
+ if len(valid)<24:
+  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes; at least 24 are required. Movie was not rendered.")
  # Put every recap scene in original-film time order before rendering. This prevents
  # a later plot event from being narrated over footage from an earlier scene.
  valid.sort(key=lambda x:x["source_start"])
  # Keep model-assigned episode boundaries when valid; otherwise repartition chronologically.
+ # Always assign accepted scenes by chronological thirds. This avoids episode gaps
+ # and accepts imperfect model counts (e.g. 26 usable scenes) without rejecting a movie.
+ valid.sort(key=lambda x:x["source_start"])
+ boundaries=[round(len(valid)/3),round(2*len(valid)/3)]
+ for index,scene in enumerate(valid):
+  scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
- parts_in_order=[int(x["part"]) for x in valid]
- if any(counts[p]!=12 for p in (1,2,3)) or parts_in_order!=sorted(parts_in_order):
-  print("AHM_EPISODE_BOUNDARY_REPAIR",counts,flush=True)
-  for index,scene in enumerate(valid):scene["part"]=min(3,index//12+1)
- counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
- if any(counts[p]!=12 for p in (1,2,3)):
-  raise RuntimeError("Recap must contain exactly 12 chronological scenes per episode.")
+ if any(counts[p]<7 for p in (1,2,3)):
+  raise RuntimeError(f"Too few scenes for episode continuity: {counts}. At least 7 scenes per episode are required.")
  def episode_words(items):
   return {p:sum(len(str(x.get("narration","")).split()) for x in items if int(x.get("part",1))==p) for p in (1,2,3)}
  wc=episode_words(valid)
- if any(wc[p]<260 or wc[p]>420 for p in (1,2,3)):
+ if any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
-NARRATION LENGTH REPAIR: Previous word totals were {wc}. Return exactly 36 scenes (12 per episode). Each episode 280-390 narration words, never over 420; each scene 26-34 words in 2-3 complete sentences. Explain characters, motives, cause/effect and transitions; include actual ending."""
+NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep at least 24 grounded scenes total and at least 7 scenes in each episode. Aim for 260-360 narration words per episode; never over 420. Each scene should be 28-40 words in 2-3 complete sentences. Explain characters, motives, cause/effect, transitions and the actual ending without inventing."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]));valid.sort(key=lambda x:x["source_start"])
-  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
-  if any(counts[p]!=12 for p in (1,2,3)):
-   for index,scene in enumerate(valid):scene["part"]=min(3,index//12+1)
+  if len(valid)>=24:
+   boundaries=[round(len(valid)/3),round(2*len(valid)/3)]
+   for index,scene in enumerate(valid):scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
   wc=episode_words(valid)
-  if len(valid)!=36 or any(wc[p]<260 or wc[p]>420 for p in (1,2,3)):
-   raise RuntimeError(f"Recap length/scene quality check failed: words {wc}, scenes {counts}. Refusing short recap export.")
+  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
+  if len(valid)<24 or any(counts[p]<7 for p in (1,2,3)) or any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
+   raise RuntimeError(f"Recap quality check failed: words {wc}, scenes {counts}. Refusing incomplete export.")
  # Anchor the final shot to the last spoken story evidence, avoiding unrelated end credits.
  ending=max((x for x in valid if x["part"]==3),key=lambda x:x["source_start"])
  ending_anchor=float(rows[-1]["start"]) if rows else duration
