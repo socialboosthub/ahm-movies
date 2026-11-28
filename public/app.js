@@ -70,7 +70,7 @@ function xhrPut(url,blob,contentType,onProgress,timeout=15*60*1000){
   if(contentType)xhr.setRequestHeader("Content-Type",contentType);
   xhr.upload.onprogress=onProgress||null;
   xhr.onload=()=>xhr.status>=200&&xhr.status<300?resolve(xhr):reject(new Error("R2 upload returned HTTP "+xhr.status+". "+String(xhr.responseText||"").slice(0,220)));
-  xhr.onerror=()=>reject(new Error("Browser-to-R2 connection interrupted (status "+xhr.status+")."));
+  xhr.onerror=()=>reject(new Error("Browser-to-R2 connection interrupted (status "+xhr.status+", online="+navigator.onLine+"). Check the connection or R2 browser access; completed chunks remain saved."));
   xhr.ontimeout=()=>reject(new Error("R2 upload timed out."));
   xhr.onabort=()=>reject(new Error("R2 upload was cancelled."));
   xhr.send(blob);
@@ -104,7 +104,7 @@ async function multipartUpload(file){
    if(parts.some(p=>p.PartNumber===partNumber))continue;
    const begin=(partNumber-1)*partSize,end=Math.min(file.size,begin+partSize),blob=file.slice(begin,end);
    let result=null,lastError=null;
-   for(let attempt=1;attempt<=6&&!result;attempt++){
+   for(let attempt=1;attempt<=10&&!result;attempt++){
     const attemptStarted=Date.now();
     try{
      await multipartReport({stage:"part-start",part:partNumber,total:count,attempt,size:blob.size});
@@ -121,9 +121,9 @@ async function multipartUpload(file){
     }catch(error){
      lastError=error;
      await multipartReport({stage:"part-failed",part:partNumber,total:count,attempt,size:blob.size,elapsedMs:Date.now()-attemptStarted,message:error.message});
-     if(attempt<6){
-      const delay=Math.min(8000,1500*(attempt));
-      $("uploadLabel").textContent="Part "+partNumber+" failed · retry "+attempt+"/6 in "+Math.ceil(delay/1000)+"s · saved chunks kept";
+     if(attempt<10){
+      const delay=Math.min(30000,2000*Math.pow(2,attempt-1));
+      $("uploadLabel").textContent="Part "+partNumber+" interrupted · retry "+attempt+"/10 in "+Math.ceil(delay/1000)+"s · completed chunks preserved";
       await new Promise(resolve=>setTimeout(resolve,delay));
      }
     }
