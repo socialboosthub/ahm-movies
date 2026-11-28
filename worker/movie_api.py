@@ -216,7 +216,12 @@ async def plan_recap(rows,duration,settings):
   evidence.append({"summary":str(data.get("summary",""))[:700],"events":compact_events})
  ending_rows=rows[-max(10,min(16,len(rows))):]
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
- prompt=f"""Create a faithful complete movie recap from this evidence covering the WHOLE movie through its actual ending. Use clear everyday English at about a Grade 6-8 reading level. Prefer short, natural spoken sentences. Avoid fancy vocabulary, long sentences, vague dramatic filler and complicated phrasing. Explain what happens, why it happens, and how each event leads to the next. Keep character names and relationships consistent. Never add events, motives, objects or outcomes that are not supported by the evidence. Target no more than 3 minutes total across all three parts, about 350-420 spoken words, exactly 15 narration segments (5 per part). Return the title FIRST, then the segments, in this exact JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2 concise natural sentences","source_start":10,"source_end":24,"visual":"short specific visible action","event":"short plot event"}}]}}. Keep visual and event fields brief (under 12 words each); do not repeat narration in them. Part 1 opens with an immediate real-event hook and covers setup; part 2 escalation and turning point; part 3 climax, resolution and complete ending. Use short punchy spoken sentences, natural cause-and-effect transitions, suspense and emotional stakes. Never sound like a review or academic summary. Divide the story into three naturally balanced episodes, about one third of the narration per part, with meaningful cliffhangers at the end of parts 1 and 2. Do not withhold the ending for suspense. The LAST TWO segments must cover the actual resolution using the final-movie evidence below; the final segment must select footage from the actual final dialogue or ending sequence, not unrelated end credits. CRITICAL SYNCHRONIZATION RULES: Every segment must be placed at the exact chronological point where its narrated event happens. Use the timestamped transcript events as anchors. The selected source_start/source_end must contain dialogue or evidence for THAT narrated event, not a scene from earlier or later in the story. Do not reuse an earlier timestamp just because it has similar dialogue. Keep segments chronological within each part. If an event's timestamp is uncertain, choose the closest supported transcript timestamp and keep narration general rather than inventing a visual. All source times must be grounded in event timestamps, within 0..{duration:.1f}, and windows 5-15 seconds. Each visual must describe footage likely visible at that time. Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
+ prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
+Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
+Produce EXACTLY 36 narration scenes: 12 scenes per episode. Each scene narration should be 26-34 words, 2-3 natural sentences, not fragments. Each episode should target 300-360 words, never exceed 420. Each episode should aim for 2:00-2:50. Do not rush; add clear explanation and transitions instead of shrinking the story. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
+All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
+Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Keep the 12 scenes assigned to each episode in continuous chronological story sections.
+Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
   accepted=[]
@@ -228,7 +233,7 @@ async def plan_recap(rows,duration,settings):
    if part in (1,2,3) and 0<=start<duration and start<end:
     item["part"]=part
     item["source_start"]=start
-    item["source_end"]=min(duration,max(start+min(5,duration-start),min(end,start+15)))
+    item["source_end"]=min(duration,max(start+min(8,duration-start),min(end,start+18)))
     accepted.append(item)
   return accepted
 
@@ -271,7 +276,7 @@ async def visually_match_scene(movie,scene,duration):
  key=os.getenv("GROQ_API_KEY","")
  if not key:return scene
  base=float(scene.get("source_start",0))
- offsets=[0,-10,10,-20,20]
+ offsets=[0,3,6,9,12]
  candidates=[]
  for offset in offsets:
   t=max(0,min(duration-1,base+offset))
@@ -302,7 +307,7 @@ async def visually_match_scene(movie,scene,duration):
   if index<0 or index>=len(candidates):index=0
   chosen=candidates[index][0]
   scene["source_start"]=chosen
-  scene["source_end"]=min(duration,chosen+15)
+  scene["source_end"]=min(duration,chosen+18)
   scene["visual_check"]=str(decision.get("reason",""))[:200]
   print("AHM_VISUAL_MATCH",chosen,scene.get("visual_check",""),flush=True)
  except Exception as exc:
@@ -350,22 +355,23 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,32,&H00FFFFFF,&H0000D7FF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,2,60,60,400,1
+Style: Default,DejaVu Sans,38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,70,70,115,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
  lines=[]
- # Three-word phrases keep captions compact; karaoke fill highlights each spoken word.
- for i in range(0,len(words),3):
-  group=words[i:i+3]
+ # Readable bottom-centered captions: 5-7 words, split at sentence punctuation.
+ i=0
+ while i<len(words):
+  group=[]
+  while i<len(words) and len(group)<7:
+   group.append(words[i]);i+=1
+   token=str(group[-1]["word"]).strip()
+   if len(group)>=4 and token.endswith((".", "!", "?", ",", ";", ":")):break
   start=float(group[0]["start"]);end=max(start+0.18,float(group[-1]["end"]))
-  pieces=[]
-  for w in group:
-   duration=max(8,int((float(w["end"])-float(w["start"]))*100))
-   token=str(w["word"]).replace("{","(").replace("}",")").upper()
-   pieces.append("{\\kf"+str(duration)+"}"+token)
-  lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{{\\an5\\bord3\\shad1}}"+ " ".join(pieces))
+  caption=" ".join(str(w["word"]).replace("{","(").replace("}",")").strip() for w in group).upper()
+  lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{{\\an2\\bord3\\shad1}}"+caption)
  path.write_text(header+"\n".join(lines)+"\n",encoding="utf-8")
 def render(movie,audio,srt,start,end,out,has_source_audio=True):
  clip_duration=max(1.0,end-start)
