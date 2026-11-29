@@ -183,12 +183,26 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
        token_budget=min(8192,token_budget*2)
        continue
       break
-     if r.status_code in (429,500,502,503,504) and attempt<3:
+     if r.status_code in (429,500,502,503,504) and attempt<7:
       retry=r.headers.get("retry-after")
-      try:delay=max(1,min(60,float(retry))) if retry else min(30,2**attempt*2)
-      except ValueError:delay=min(30,2**attempt*2)
+      reset=r.headers.get("x-ratelimit-reset")
+      try:
+       delay=max(1,min(180,float(retry))) if retry else min(120,10*(2**attempt))
+      except (ValueError,TypeError):
+       delay=min(120,10*(2**attempt))
+      # Groq may report a rate-limit reset window; wait at least that long
+      # when the value is a duration, while capping to avoid a stuck job.
+      if r.status_code==429 and reset:
+       try: delay=max(delay,min(180,float(reset)))
+       except (ValueError,TypeError): pass
+      print("GROQ_RATE_LIMIT_RETRY",model,schema_name,"attempt",attempt+1,"wait_seconds",int(delay),flush=True)
       await asyncio.sleep(delay)
       continue
+     if r.status_code==429:
+      detail=r.text[:1000]
+      last_error=RuntimeError(f"Groq rate limit persisted after retries for {model} ({schema_name}): {detail}")
+      print("GROQ_RATE_LIMIT_EXHAUSTED",model,schema_name,detail,flush=True)
+      break
      r.raise_for_status()
      message=r.json()["choices"][0]["message"]
      raw=(message.get("content") or "").strip()
