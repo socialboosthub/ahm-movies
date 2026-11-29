@@ -160,19 +160,28 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
  last_error=None
  async with httpx.AsyncClient(timeout=300) as client:
   for model_index,model in enumerate(models):
-   payload={"model":model,"temperature":0.2,"max_completion_tokens":max(512,min(4096,int(max_completion_tokens))),"response_format":{"type":"json_schema","json_schema":{"name":schema_name,"strict":True,"schema":schema}},"reasoning_format":"hidden","messages":[{"role":"system","content":system+" Follow the supplied JSON schema exactly. Do not add commentary."},{"role":"user","content":prompt}]}
-   if model.startswith("openai/gpt-oss-") or model.startswith("openai/gpt-oss/"):
-    payload["reasoning_effort"]=os.getenv("LLM_REASONING_EFFORT","medium")
-   elif model.startswith("qwen/"):
-    payload["reasoning_effort"]=os.getenv("LLM_FALLBACK_REASONING_EFFORT","none")
+   # Recap responses can be long. Start at the requested budget but allow a
+   # token-truncation 400 to retry the SAME model with a larger budget.
+   token_budget=max(512,min(8192,int(max_completion_tokens)))
    for attempt in range(4):
+    payload={"model":model,"temperature":0.2,"max_completion_tokens":token_budget,"response_format":{"type":"json_schema","json_schema":{"name":schema_name,"strict":True,"schema":schema}},"reasoning_format":"hidden","messages":[{"role":"system","content":system+" Follow the supplied JSON schema exactly. Return complete valid JSON; do not add commentary."},{"role":"user","content":prompt}]}
+    if model.startswith("openai/gpt-oss-") or model.startswith("openai/gpt-oss/"):
+     payload["reasoning_effort"]=os.getenv("LLM_REASONING_EFFORT","medium")
+    elif model.startswith("qwen/"):
+     payload["reasoning_effort"]=os.getenv("LLM_FALLBACK_REASONING_EFFORT","none")
     try:
      r=await client.post(url,headers={"Authorization":f"Bearer {key}"},json=payload)
      if r.status_code == 400:
       detail=r.text[:1600]
-      print("GROQ_STRUCTURED_OUTPUT_BAD_REQUEST",model,schema_name,"attempt",attempt+1,detail,flush=True)
+      print("GROQ_STRUCTURED_OUTPUT_BAD_REQUEST",model,schema_name,"attempt",attempt+1,"token_budget",token_budget,detail,flush=True)
       last_error=RuntimeError(f"Groq rejected structured recap generation with {model} (HTTP 400): {detail}")
-      # A 400 is not transient. Move to the alternate supported model.
+      # If Groq explicitly reports truncation due to the completion cap, retry
+      # same model with a larger cap before switching models. Avoid retrying
+      # other schema/parameter errors, which are not fixed by more tokens.
+      lower=detail.lower()
+      if ("max_completion_tokens" in lower or "completion tokens" in lower or "output was truncated" in lower) and token_budget<8192:
+       token_budget=min(8192,token_budget*2)
+       continue
       break
      if r.status_code in (429,500,502,503,504) and attempt<3:
       retry=r.headers.get("retry-after")
@@ -237,7 +246,7 @@ Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,e
     accepted.append(item)
   return accepted
 
- result=await ask(prompt,"You are an expert movie recap editor. Preserve plot truth, maintain chronological continuity and include the entire ending. Return only the requested structured data.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
+ result=await ask(prompt,"You are an expert movie recap editor. Preserve plot truth, maintain chronological continuity and include the entire ending. Return only the requested structured data.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=8192)
  segments=result.get("segments",[])
  valid=collect_valid(segments)
  if len(valid)<24:
