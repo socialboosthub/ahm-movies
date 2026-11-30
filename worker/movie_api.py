@@ -243,7 +243,7 @@ async def plan_recap(rows,duration,settings):
 Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
 Produce 21-27 narration scenes total, aiming for 24 (about 8 per episode), but do not sacrifice story clarity to hit an exact count. Each scene narration should be 28-40 words in 2-3 complete natural sentences. Each episode should target about 260-360 spoken words (roughly 2-3 minutes at natural narration), with a hard 3-minute voice limit during rendering. Do not compress the plot into fragments or skip important cause-and-effect. If the film's evidence supports fewer scenes, provide at least 21 well-grounded scenes rather than inventing or returning invalid timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
-Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three continuous chronological story episodes with roughly equal story coverage, about 8-10 scenes per episode.
+Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three continuous chronological story episodes with roughly equal story coverage, about 7-9 scenes per episode.
 Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
@@ -292,7 +292,7 @@ REPAIR REQUIREMENT: Return at least 21 grounded scenes total, approximately 7-9 
  wc=episode_words(valid)
  if any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
-NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep at least 21 grounded scenes total and at least 7 scenes in each episode. Aim for 260-360 narration words per episode; never over 420. Each scene should be 28-40 words in 2-3 complete sentences. Explain characters, motives, cause/effect, transitions and the actual ending without inventing."""
+NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep at least 21 grounded scenes total and at least 7 scenes in each episode. Aim for 260-360 narration words per episode; never over 420. Each scene should be 20-28 words in 1-2 complete sentences. Explain characters, motives, cause/effect, transitions and the actual ending without inventing."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]));valid.sort(key=lambda x:x["source_start"])
   if len(valid)>=21:
@@ -427,7 +427,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,32,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,70,70,115,1
+Style: Default,DejaVu Sans,42,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,70,70,115,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
