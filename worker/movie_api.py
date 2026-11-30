@@ -378,10 +378,10 @@ async def tts(text,voice,pace,path):
    print("AHM_TTS_RETRY",requested,attempt+1,type(exc).__name__,str(exc)[:300],flush=True)
    if path.exists():path.unlink()
    if attempt<2:await asyncio.sleep(2*(attempt+1))
- # Last-resort voice fallback. This is logged so it is never hidden.
+ # Second fallback: Google TTS. Third fallback: offline espeak-ng installed in worker image.
+ lang="sw" if (requested.startswith("sw-") or "Kiswahili" in str(voice)) else "en"
  try:
   from gtts import gTTS
-  lang="sw" if (requested.startswith("sw-") or "Kiswahili" in str(voice)) else "en"
   if path.exists():path.unlink()
   await asyncio.to_thread(gTTS(text=text,lang=lang,slow=(pace<0.95)).save,str(path))
   if path.exists() and path.stat().st_size>1024:
@@ -390,12 +390,30 @@ async def tts(text,voice,pace,path):
   raise RuntimeError("Google TTS returned an empty audio file.")
  except Exception as fallback_exc:
   errors.append(f"Google fallback: {type(fallback_exc).__name__}: {str(fallback_exc)[:240]}")
+  print("AHM_TTS_GOOGLE_FAILED",type(fallback_exc).__name__,str(fallback_exc)[:240],flush=True)
   if path.exists():path.unlink()
- raise RuntimeError("Narration failed with Edge TTS and Google TTS fallback. "+" | ".join(errors[-4:]))
+ try:
+  speed=max(100,min(220,int(155*float(pace))))
+  local_voice="sw" if lang=="sw" else "en-us"
+  await asyncio.to_thread(subprocess.run,["espeak-ng","-v",local_voice,"-s",str(speed),"-w",str(path),text],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+  if path.exists() and path.stat().st_size>1024:
+   print("AHM_TTS_FALLBACK_OFFLINE",local_voice,"requested_voice",requested,flush=True)
+   return
+  raise RuntimeError("Offline espeak-ng returned an empty audio file.")
+ except Exception as offline_exc:
+  errors.append(f"Offline fallback: {type(offline_exc).__name__}: {str(offline_exc)[:240]}")
+  if path.exists():path.unlink()
+ raise RuntimeError("Narration failed with Edge, Google and offline TTS. "+" | ".join(errors[-5:]))
 def subtitles(audio,text,path):
- rows,_=transcribe(audio,True);words=[w for seg in rows for w in seg.get("words",[])]
+ words=[]
+ try:
+  rows,_=transcribe(audio,True)
+  words=[w for seg in rows for w in seg.get("words",[])]
+ except Exception as exc:
+  print("AHM_SUBTITLE_WORD_TIMING_FALLBACK",type(exc).__name__,str(exc)[:300],flush=True)
  if not words:
-  tokens=text.split();dur=float(run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)]).strip())
+  tokens=text.split()
+  dur=float(run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)]).strip())
   words=[{"word":w,"start":i*dur/max(1,len(tokens)),"end":(i+1)*dur/max(1,len(tokens))} for i,w in enumerate(tokens)]
  def ass_time(seconds):
   cs=max(0,int(round(float(seconds)*100)))
