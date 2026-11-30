@@ -88,15 +88,31 @@ def fastapi_app():
     @health_app.get("/")
     @health_app.get("/health")
     async def health():
+        os = __import__("os")
         required = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "RECAP_WORKER_TOKEN"]
-        configured = all(__import__("os").getenv(key, "").strip() for key in required)
+        configured = all(os.getenv(key, "").strip() for key in required)
+        storage_reachable = False
+        storage_error = None
+        if configured:
+            try:
+                # A health check must verify credentials and the actual bucket,
+                # not only that environment variables exist.
+                from movie_api import store
+                store().head_bucket(Bucket=os.environ["R2_BUCKET"])
+                storage_reachable = True
+            except Exception as exc:
+                storage_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+                print("AHM_HEALTH_R2_PROBE_FAILED", storage_error, flush=True)
+        healthy = configured and storage_reachable
         return JSONResponse({
-            "ok": configured,
+            "ok": healthy,
             "service": "ahm-movies-worker",
-            "storage_configured": all(__import__("os").getenv(key, "").strip() for key in required[:4]),
-            "worker_token_configured": bool(__import__("os").getenv("RECAP_WORKER_TOKEN", "").strip()),
-            "llm_configured": bool(__import__("os").getenv("GROQ_API_KEY", "").strip()),
-        }, status_code=200 if configured else 503)
+            "storage_configured": all(os.getenv(key, "").strip() for key in required[:4]),
+            "storage_reachable": storage_reachable,
+            "storage_error": storage_error,
+            "worker_token_configured": bool(os.getenv("RECAP_WORKER_TOKEN", "").strip()),
+            "llm_configured": bool(os.getenv("GROQ_API_KEY", "").strip()),
+        }, status_code=200 if healthy else 503)
 
     api_holder = {"app": None}
 
