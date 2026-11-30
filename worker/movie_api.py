@@ -606,7 +606,7 @@ async def process(job_id,payload):
    if not video_stream or not audio_stream or video_stream.get("width")!=1080 or video_stream.get("height")!=1440:
     raise RuntimeError(f"Part {part} failed final video/audio/resolution quality checks.")
    seconds=int(float(qc["format"]["duration"]))
-   if seconds<105:raise RuntimeError(f"Part {part} is too short ({seconds}s). Minimum target is 1:45; refusing to export.")
+   if seconds<75:raise RuntimeError(f"Part {part} is too short ({seconds}s). Minimum target is 1:15; refusing to export.")
    if seconds>180:raise RuntimeError(f"Part {part} exceeds 3 minutes ({seconds}s); refusing to export.")
    s3.upload_file(str(out),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"video/mp4"})
    episodes.append({"title":f"Part {part}","part":part,"duration":f"{seconds//60}:{seconds%60:02}","download_url":download_url(s3,key)})
