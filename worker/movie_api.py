@@ -359,12 +359,12 @@ def stamp(t):
  ms=max(0,int(t*1000));h=ms//3600000;ms%=3600000;m=ms//60000;ms%=60000;s=ms//1000;ms%=1000
  return f"{h:02}:{m:02}:{s:02},{ms:03}"
 async def tts(text,voice,pace,path):
- # Keep one selected narrator voice for every scene and every episode.
- # Retry that exact voice only; never silently switch to another voice.
+ # Prefer the requested Edge voice. If Edge repeatedly returns no audio, use
+ # Google TTS as an explicit emergency fallback so a whole movie job is not lost.
  rate=f"{int((pace-1)*100):+d}%"
  requested=voice or "en-US-AndrewNeural"
  errors=[]
- for attempt in range(5):
+ for attempt in range(3):
   try:
    if path.exists():path.unlink()
    import edge_tts
@@ -375,10 +375,23 @@ async def tts(text,voice,pace,path):
    raise RuntimeError("Edge TTS returned an empty or incomplete audio file.")
   except Exception as exc:
    errors.append(f"{requested} attempt {attempt+1}: {type(exc).__name__}: {str(exc)[:240]}")
-   print("AHM_TTS_RETRY_SAME_VOICE",requested,attempt+1,type(exc).__name__,str(exc)[:300],flush=True)
+   print("AHM_TTS_RETRY",requested,attempt+1,type(exc).__name__,str(exc)[:300],flush=True)
    if path.exists():path.unlink()
-   if attempt<4:await asyncio.sleep(2*(attempt+1))
- raise RuntimeError("The selected narrator voice could not be rendered. No alternate voice was substituted. "+" | ".join(errors[-5:]))
+   if attempt<2:await asyncio.sleep(2*(attempt+1))
+ # Last-resort voice fallback. This is logged so it is never hidden.
+ try:
+  from gtts import gTTS
+  lang="sw" if (requested.startswith("sw-") or "Kiswahili" in str(voice)) else "en"
+  if path.exists():path.unlink()
+  await asyncio.to_thread(gTTS(text=text,lang=lang,slow=(pace<0.95)).save,str(path))
+  if path.exists() and path.stat().st_size>1024:
+   print("AHM_TTS_FALLBACK_GOOGLE",lang,"requested_voice",requested,flush=True)
+   return
+  raise RuntimeError("Google TTS returned an empty audio file.")
+ except Exception as fallback_exc:
+  errors.append(f"Google fallback: {type(fallback_exc).__name__}: {str(fallback_exc)[:240]}")
+  if path.exists():path.unlink()
+ raise RuntimeError("Narration failed with Edge TTS and Google TTS fallback. "+" | ".join(errors[-4:]))
 def subtitles(audio,text,path):
  rows,_=transcribe(audio,True);words=[w for seg in rows for w in seg.get("words",[])]
  if not words:
