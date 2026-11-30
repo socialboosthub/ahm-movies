@@ -272,7 +272,7 @@ REPAIR REQUIREMENT: Return at least 21 grounded scenes total, approximately 7-9 
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
- if len(valid)<24:
+ if len(valid)<21:
   raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes; at least 21 are required. Movie was not rendered.")
  # Put every recap scene in original-film time order before rendering. This prevents
  # a later plot event from being narrated over footage from an earlier scene.
