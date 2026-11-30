@@ -6,3 +6,4 @@ requests==2.32.4
 faster-whisper==1.1.1
 edge-tts==7.3.1
 python-multipart==0.0.20
+gTTS==2.5.4
