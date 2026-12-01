@@ -241,9 +241,9 @@ async def plan_recap(rows,duration,settings):
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
  prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
 Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
-Produce 21-27 narration scenes total, aiming for 24 (about 8 per episode), but do not sacrifice story clarity to hit an exact count. Each scene narration should be 28-40 words in 2-3 complete natural sentences. Each episode should target about 260-360 spoken words (roughly 2-3 minutes at natural narration), with a hard 3-minute voice limit during rendering. Do not compress the plot into fragments or skip important cause-and-effect. If the film's evidence supports fewer scenes, provide at least 21 well-grounded scenes rather than inventing or returning invalid timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
+Create as many narration scenes as the story naturally needs. No minimum scene count, no forced word count, and no unnecessary repair requests. Use concise but complete natural sentences, preserve important cause-and-effect, and keep each episode under the 3-minute voice limit. Do not invent events or timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
-Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three continuous chronological story episodes with roughly equal story coverage, about 7-9 scenes per episode.
+Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three chronological episodes with roughly equal story coverage; scene counts may vary naturally.
 Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
@@ -267,7 +267,7 @@ Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,e
   print("AHM_RECAP_TIMESTAMP_REPAIR","initial_segments",len(segments),"valid_segments",len(valid),flush=True)
   repair_prompt=prompt+f"""
 
-REPAIR REQUIREMENT: Return at least 21 grounded scenes total, approximately 7-9 per episode. Narration must use 28-40 words per scene, 2-3 complete sentences with story context and cause/effect. Aim for 260-360 words per episode, but do not invent events or invalid timestamps to meet counts. Keep chronology, clip windows 8-18 seconds and include the actual ending. Return every required field."""
+REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minimum count or forced word length. Preserve chronology, source timestamps and the actual ending."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Preserve plot truth, clear chronological continuity, detailed storytelling, source timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
@@ -292,10 +292,10 @@ REPAIR REQUIREMENT: Return at least 21 grounded scenes total, approximately 7-9 
  wc=episode_words(valid)
  if any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
-NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep at least 21 grounded scenes total and at least 7 scenes in each episode. Aim for 260-360 narration words per episode; never over 420. Each scene should be 20-28 words in 1-2 complete sentences. Explain characters, motives, cause/effect, transitions and the actual ending without inventing."""
+NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episode under 420 words and the 3-minute limit. No minimum scenes or word count. Preserve story facts, chronology, and ending."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]));valid.sort(key=lambda x:x["source_start"])
-  if len(valid)>=21:
+  if valid:
    boundaries=[round(len(valid)/3),round(2*len(valid)/3)]
    for index,scene in enumerate(valid):scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
   wc=episode_words(valid)
@@ -441,7 +441,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
    group.append(words[i]);i+=1
    token=str(group[-1]["word"]).strip()
    if len(group)>=4 and token.endswith((".", "!", "?", ",", ";", ":")):break
-  start=float(group[0]["start"]);end=max(start+0.18,float(group[-1]["end"]))
+  start=max(0.0,float(group[0]["start"])-0.12);end=max(start+0.18,float(group[-1]["end"])-0.08)
   caption=" ".join(str(w["word"]).replace("{","(").replace("}",")").strip() for w in group).upper()
   lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{{\\an2\\bord3\\shad1}}"+caption)
  path.write_text(header+"\n".join(lines)+"\n",encoding="utf-8")
@@ -606,7 +606,7 @@ async def process(job_id,payload):
    if not video_stream or not audio_stream or video_stream.get("width")!=1080 or video_stream.get("height")!=1440:
     raise RuntimeError(f"Part {part} failed final video/audio/resolution quality checks.")
    seconds=int(float(qc["format"]["duration"]))
-   if seconds<75:raise RuntimeError(f"Part {part} is too short ({seconds}s). Minimum target is 1:15; refusing to export.")
+   if seconds<1:raise RuntimeError(f"Part {part} contains no usable duration.")
    if seconds>180:raise RuntimeError(f"Part {part} exceeds 3 minutes ({seconds}s); refusing to export.")
    s3.upload_file(str(out),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"video/mp4"})
    episodes.append({"title":f"Part {part}","part":part,"duration":f"{seconds//60}:{seconds%60:02}","download_url":download_url(s3,key)})
