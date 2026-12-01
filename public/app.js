@@ -7,7 +7,7 @@ const bytes=n=>n<1024**3?(n/1024**2).toFixed(1)+" MB":(n/1024**3).toFixed(2)+" G
 function randomBatchCode(){const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let code="";for(let i=0;i<4;i++)code+=chars[Math.floor(Math.random()*chars.length)];return code;}
 function status(message,type=""){$("jobStatus").textContent=message;$("jobStatus").className="job-status "+type;}
 function recoveryButton(label,fn){const b=document.createElement("button");b.type="button";b.className="secondary-btn";b.textContent=label;b.style.marginTop="10px";b.onclick=fn;$("jobStatus").appendChild(b);}
-async function restartWorker(){if(!state.jobId)return;status("Requesting worker restart…","working");try{const d=await api("/api/recap/jobs/"+encodeURIComponent(state.jobId)+"/retry",{method:"POST"});state.polling=true;status(d.stage||"Worker restarted · checking progress","working");await poll();}catch(e){status("Worker restart failed: "+e.message,"error");recoveryButton("Retry worker again",restartWorker);}}
+async function restartWorker(){if(!state.jobId)return;status("Requesting worker restart…","working");try{let recovery={};try{recovery=JSON.parse(localStorage.getItem("ahm_movies_recovery_payload_"+state.jobId)||"{}");}catch{}const d=await api("/api/recap/jobs/"+encodeURIComponent(state.jobId)+"/retry",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(recovery)});state.polling=true;status(d.stage||"Worker restarted · checking progress","working");await poll();}catch(e){status("Worker restart failed: "+e.message,"error");recoveryButton("Retry worker again",restartWorker);}}
 function setConnection(label,ok){$("connection").textContent=label;$("connection").className="status-pill "+(ok?"online":"offline");}
 async function api(url,options={}){const r=await fetch(url,options);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Request failed ("+r.status+")");return d;}
 async function browserUploadCheck(){
@@ -189,8 +189,8 @@ async function startJob(){
   const settings={targetMinutes:Number($("length").value),language:$("language").value,voice:$("voice").value,pace:Number($("pace").value)};
   state.recapBaseName=randomBatchCode();
   state.downloadBatchId=randomBatchCode()+"_"+Date.now().toString(36);
-  const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({objectKey:state.objectKey,filename:state.file.name,settings})});
-  state.jobId=job.id||job.job_id;try{localStorage.setItem("ahm_movies_last_job",state.jobId);}catch{}state.uploading=false;state.polling=true;updateStart();
+  const recoveryPayload={objectKey:state.objectKey,filename:state.file.name,settings};const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(recoveryPayload)});
+  state.jobId=job.id||job.job_id;try{localStorage.setItem("ahm_movies_last_job",state.jobId);localStorage.setItem("ahm_movies_recovery_payload_"+state.jobId,JSON.stringify(recoveryPayload));}catch{}state.uploading=false;state.polling=true;updateStart();
   status("Movie accepted. Full-film analysis has started.","success");$("startBtn").textContent="Recap processing…";await poll();
  }catch(e){state.uploading=false;$("startBtn").textContent="Upload & create recap →";status(e.message,"error");updateStart();}
 }
@@ -259,8 +259,8 @@ $("segmentStartBtn").addEventListener("click",async()=>{
   const cleanName=randomBatchCode();
   state.recapBaseName=cleanName;
   state.downloadBatchId=randomBatchCode()+"_"+Date.now().toString(36);
-  const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({segmentKeys:keys,filename:cleanName,settings})});
-  state.jobId=job.id||job.job_id;state.uploading=false;state.polling=true;
+  const recoveryPayload={segmentKeys:keys,filename:cleanName,settings};const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(recoveryPayload)});
+  state.jobId=job.id||job.job_id;try{localStorage.setItem("ahm_movies_last_job",state.jobId);localStorage.setItem("ahm_movies_recovery_payload_"+state.jobId,JSON.stringify(recoveryPayload));}catch{}state.uploading=false;state.polling=true;
   try{localStorage.removeItem(manifestKey);}catch{}
   $("segmentStatus").textContent="All sections uploaded. Worker is joining them into the full movie.";
   status("Movie sections accepted. Full-film analysis has started.","success");await poll();
