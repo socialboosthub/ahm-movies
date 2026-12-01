@@ -263,7 +263,7 @@ Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,e
  result=await ask(prompt,"You are an expert movie recap editor. Preserve plot truth, maintain chronological continuity and include the entire ending. Return only the requested structured data.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=8192)
  segments=result.get("segments",[])
  valid=collect_valid(segments)
- if len(valid)<21:
+ if len(valid)<3:
   print("AHM_RECAP_TIMESTAMP_REPAIR","initial_segments",len(segments),"valid_segments",len(valid),flush=True)
   repair_prompt=prompt+f"""
 
@@ -272,8 +272,8 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
- if len(valid)<21:
-  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes from {len(segments)} scenes; at least 21 are required. Movie was not rendered.")
+ if len(valid)<3:
+  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes. At least 3 usable scenes are needed to create three chronological parts.")
  # Put every recap scene in original-film time order before rendering. This prevents
  # a later plot event from being narrated over footage from an earlier scene.
  valid.sort(key=lambda x:x["source_start"])
@@ -285,12 +285,11 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
  for index,scene in enumerate(valid):
   scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
- if any(counts[p]<7 for p in (1,2,3)):
-  raise RuntimeError(f"Too few scenes for episode continuity: {counts}. At least 7 scenes per episode are required.")
+
  def episode_words(items):
   return {p:sum(len(str(x.get("narration","")).split()) for x in items if int(x.get("part",1))==p) for p in (1,2,3)}
  wc=episode_words(valid)
- if any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
+ if any(wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
 NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episode under 420 words and the 3-minute limit. No minimum scenes or word count. Preserve story facts, chronology, and ending."""
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
