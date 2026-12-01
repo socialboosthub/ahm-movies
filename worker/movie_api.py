@@ -655,7 +655,7 @@ async def create(payload:dict,x_ahm_worker_token:str|None=Header(default=None)):
  return {"id":jid,"status":"queued","stage":"Waiting for worker","progress":0}
 
 @app.post("/jobs/{job_id}/retry")
-def retry_job(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
+def retry_job(job_id:str,payload:dict|None=None,x_ahm_worker_token:str|None=Header(default=None)):
  auth(x_ahm_worker_token)
  job=load_job(job_id,refresh=True)
  if not job:raise HTTPException(404,"Job not found.")
