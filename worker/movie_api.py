@@ -659,8 +659,9 @@ def retry_job(job_id:str,payload:dict|None=None,x_ahm_worker_token:str|None=Head
  auth(x_ahm_worker_token)
  job=load_job(job_id,refresh=True)
  if not job:raise HTTPException(404,"Job not found.")
- payload=job.get("payload")
- if not isinstance(payload,dict):raise HTTPException(409,"This older job has no saved upload payload; retry cannot safely resume it.")
+ payload=job.get("payload") or payload
+ if not isinstance(payload,dict):raise HTTPException(409,"Upload recovery data is missing. Cannot restart without movie object keys.")
+ update(job_id,payload=payload)
  if job.get("status")=="completed":return {"id":job_id,"status":"completed","stage":job.get("stage","Completed"),"progress":job.get("progress",100)}
  update(job_id,status="queued",stage="Restart requested · waiting for worker",progress=0,error=None)
  dispatcher=getattr(app.state,"dispatch_job",None)
