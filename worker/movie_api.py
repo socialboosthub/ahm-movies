@@ -671,7 +671,8 @@ def retry_job(job_id:str,payload:dict|None=None,x_ahm_worker_token:str|None=Head
   update(job_id,status="failed",stage="Worker restart dispatch failed",error=f"{type(exc).__name__}: {str(exc)[:700]}")
   raise HTTPException(503,"Could not restart worker: "+str(exc)[:500])
  return {"id":job_id,"status":"queued","stage":"Restart requested · waiting for worker","progress":0}
-\n@app.get("/jobs/{job_id}")
+
+@app.get("/jobs/{job_id}")
 def get_job(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
  auth(x_ahm_worker_token)
  job=load_job(job_id,refresh=True)
