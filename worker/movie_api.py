@@ -632,7 +632,7 @@ async def create(payload:dict,x_ahm_worker_token:str|None=Header(default=None)):
  valid_single=isinstance(payload.get("object_key"),str) and payload["object_key"].startswith("incoming/") and ".." not in payload["object_key"]
  if not valid_segments and not valid_single:raise HTTPException(400,"Invalid movie object key or segmented upload keys.")
  jid=uuid.uuid4().hex
- job={"id":jid,"status":"queued","stage":"Waiting for worker","progress":0,"created_at":time.time()}
+ job={"id":jid,"status":"queued","stage":"Waiting for worker","progress":0,"created_at":time.time(),"payload":payload}
  with LOCK:JOBS[jid]=job
  try:
   save_job(jid,job)
@@ -653,7 +653,24 @@ async def create(payload:dict,x_ahm_worker_token:str|None=Header(default=None)):
   # Local-development fallback only. Modal deployments always use a separate durable function.
   asyncio.create_task(process(jid,payload))
  return {"id":jid,"status":"queued","stage":"Waiting for worker","progress":0}
-@app.get("/jobs/{job_id}")
+
+@app.post("/jobs/{job_id}/retry")
+def retry_job(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
+ auth(x_ahm_worker_token)
+ job=load_job(job_id,refresh=True)
+ if not job:raise HTTPException(404,"Job not found.")
+ payload=job.get("payload")
+ if not isinstance(payload,dict):raise HTTPException(409,"This older job has no saved upload payload; retry cannot safely resume it.")
+ if job.get("status")=="completed":return {"id":job_id,"status":"completed","stage":job.get("stage","Completed"),"progress":job.get("progress",100)}
+ update(job_id,status="queued",stage="Restart requested · waiting for worker",progress=0,error=None)
+ dispatcher=getattr(app.state,"dispatch_job",None)
+ if dispatcher is None:raise HTTPException(503,"Worker dispatcher is unavailable.")
+ try:dispatcher(job_id,payload)
+ except Exception as exc:
+  update(job_id,status="failed",stage="Worker restart dispatch failed",error=f"{type(exc).__name__}: {str(exc)[:700]}")
+  raise HTTPException(503,"Could not restart worker: "+str(exc)[:500])
+ return {"id":job_id,"status":"queued","stage":"Restart requested · waiting for worker","progress":0}
+\n@app.get("/jobs/{job_id}")
 def get_job(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
  auth(x_ahm_worker_token)
  job=load_job(job_id,refresh=True)
