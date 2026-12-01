@@ -5,7 +5,7 @@ const state={file:null,objectKey:null,jobId:null,uploading:false,polling:false,p
 const allowed=new Set(["video/mp4","video/quicktime","video/x-matroska","video/webm","video/mpeg"]);
 const bytes=n=>n<1024**3?(n/1024**2).toFixed(1)+" MB":(n/1024**3).toFixed(2)+" GB";
 function randomBatchCode(){const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let code="";for(let i=0;i<4;i++)code+=chars[Math.floor(Math.random()*chars.length)];return code;}
-function status(message,type=""){$("jobStatus").textContent=message;$("jobStatus").className="job-status "+type;}
+function status(message,type=""){$("jobStatus").textContent=message;$("jobStatus").className="job-status "+type;}\nfunction recoveryButton(label,fn){const b=document.createElement("button");b.type="button";b.className="secondary-btn";b.textContent=label;b.style.marginTop="10px";b.onclick=fn;$("jobStatus").appendChild(b);}\nasync function restartWorker(){if(!state.jobId)return;status("Requesting worker restart…","working");try{const d=await api("/api/recap/jobs/"+encodeURIComponent(state.jobId)+"/retry",{method:"POST"});state.polling=true;status(d.stage||"Worker restarted · checking progress","working");await poll();}catch(e){status("Worker restart failed: "+e.message,"error");recoveryButton("Retry worker again",restartWorker);}}
 function setConnection(label,ok){$("connection").textContent=label;$("connection").className="status-pill "+(ok?"online":"offline");}
 async function api(url,options={}){const r=await fetch(url,options);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Request failed ("+r.status+")");return d;}
 async function browserUploadCheck(){
@@ -188,7 +188,7 @@ async function startJob(){
   state.recapBaseName=randomBatchCode();
   state.downloadBatchId=randomBatchCode()+"_"+Date.now().toString(36);
   const job=await api("/api/recap/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({objectKey:state.objectKey,filename:state.file.name,settings})});
-  state.jobId=job.id||job.job_id;state.uploading=false;state.polling=true;updateStart();
+  state.jobId=job.id||job.job_id;try{localStorage.setItem("ahm_movies_last_job",state.jobId);}catch{}state.uploading=false;state.polling=true;updateStart();
   status("Movie accepted. Full-film analysis has started.","success");$("startBtn").textContent="Recap processing…";await poll();
  }catch(e){state.uploading=false;$("startBtn").textContent="Upload & create recap →";status(e.message,"error");updateStart();}
 }
@@ -201,7 +201,7 @@ async function poll(){
   if(d.status==="completed"){state.polling=false;$("startBtn").textContent="Recap completed";renderEpisodes(d.episodes||[]);return;}
   if(d.status==="failed"){state.polling=false;$("startBtn").textContent="Retry recap";status(d.error||"The recap job failed.","error");updateStart();return;}
   setTimeout(poll,5000);
- }catch(e){state.polling=false;$("startBtn").textContent="Check job again";status("Could not check job status: "+e.message,"error");updateStart();}
+ }catch(e){state.polling=false;$("startBtn").textContent="Check job again";status("Could not check job status: "+e.message,"error");if(state.jobId)recoveryButton("Restart worker for uploaded movie",restartWorker);updateStart();}
 }
 function renderEpisodes(items){
  $("results").hidden=false;$("episodeList").innerHTML="";
