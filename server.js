@@ -287,7 +287,7 @@ app.post("/api/recap/jobs", async (req,res) => {
 
 app.post("/api/recap/jobs/:id/retry", async (req,res) => {
   if (!/^[a-zA-Z0-9_-]{8,100}$/.test(req.params.id)) return res.status(400).json({ok:false,error:"Invalid job ID."});
-  try { const job=await workerRequest(`/jobs/${encodeURIComponent(req.params.id)}/retry`,{method:"POST",body:"{}"}); res.json({ok:true,...job}); }
+  try { const job=await workerRequest(`/jobs/${encodeURIComponent(req.params.id)}/retry`,{method:"POST",body:JSON.stringify(req.body||{})}); res.json({ok:true,...job}); }
   catch(error) { console.error("worker retry failed",error.message); res.status(error.statusCode||503).json({ok:false,error:error.message}); }
 });
 
