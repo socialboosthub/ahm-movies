@@ -94,6 +94,9 @@ class BalancedEpisodeTests(unittest.TestCase):
         )
         verifier_source = ast.get_source_segment(source_text, verifier)
         self.assertIn("offsets=[-24,-12,-6,0,6,12,24]", verifier_source)
+        self.assertIn('scene["timeline_source_start"]=start', director_source)
+        self.assertIn('fallback=float(scene.get("timeline_source_start",story_anchor))', verifier_source)
+        self.assertNotIn('fallback=float(scene.get("planned_source_start",base))', verifier_source)
         self.assertIn("seen_times=set()", verifier_source)
 
 
