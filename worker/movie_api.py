@@ -602,17 +602,17 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,42,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,70,70,115,1
+Style: Default,DejaVu Sans,28,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,90,90,115,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
  lines=[]
- # Readable bottom-centered captions: 5-7 words, split at sentence punctuation.
+ # Readable bottom-centered captions: up to 5 words, split at sentence punctuation.
  i=0
  while i<len(words):
   group=[]
-  while i<len(words) and len(group)<7:
+  while i<len(words) and len(group)<5:
    group.append(words[i]);i+=1
    token=str(group[-1]["word"]).strip()
    if len(group)>=4 and token.endswith((".", "!", "?", ",", ";", ":")):break
