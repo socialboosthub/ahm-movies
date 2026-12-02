@@ -301,6 +301,17 @@ app.get("/api/recap/jobs/:id", async (req,res) => {
   }
 });
 
+app.get("/api/recap/jobs/:id/diagnostics/contact-sheet", async (req,res) => {
+  if (!/^[a-fA-F0-9]{32}$/.test(req.params.id)) return res.status(400).json({ok:false,error:"Invalid job ID."});
+  try {
+    const result=await workerRequest(`/diagnostics/${encodeURIComponent(req.params.id)}/contact-sheet`,{timeoutMs:900000});
+    res.json(result);
+  } catch(error) {
+    console.error("movie diagnostic request failed",error.message);
+    res.status(error.statusCode||502).json({ok:false,error:error.message});
+  }
+});
+
 app.use("/api",(req,res)=>res.status(404).json({ok:false,error:"API route not found."}));
 app.get("*",(_req,res)=>res.sendFile(path.join(__dirname,"public","index.html")));
 if (require.main===module) {
