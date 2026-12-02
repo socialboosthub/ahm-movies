@@ -97,6 +97,11 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertIn('scene["timeline_source_start"]=start', director_source)
         self.assertIn('fallback=float(scene.get("timeline_source_start",story_anchor))', verifier_source)
         self.assertNotIn('fallback=float(scene.get("planned_source_start",base))', verifier_source)
+        self.assertIn("QUALITY COMPLETENESS PASS", planner_source)
+        self.assertIn("len(valid)<15", planner_source)
+        self.assertIn("expanded_total>total_words+60", planner_source)
+        self.assertIn("visual_timeline=visual_timeline[:360]", source_text)
+        self.assertIn("visual_diagnostics=visual_counts", source_text)
         self.assertIn("seen_times=set()", verifier_source)
 
 
