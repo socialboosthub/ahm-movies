@@ -358,6 +358,45 @@ NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episo
  # with arbitrary footage near the file's end, which can contradict the ending.
  return {"title":result.get("title","Movie Recap"),"segments":valid}
 
+async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
+ # Match every narration scene against visual evidence from across the full movie
+ # in ONE structured request, rather than only checking five frames near its
+ # transcript-selected timestamp.
+ if not scenes or not visual_timeline:
+  print("AHM_GLOBAL_VISUAL_ALIGNMENT_SKIPPED","missing scenes or visual evidence",flush=True)
+  return scenes
+ scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"planned_timestamp":round(float(s.get("source_start",0)),1)} for i,s in enumerate(scenes)]
+ visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:120])]
+ schema={"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"scene_index":{"type":"integer"},"visual_index":{"type":"integer"},"reason":{"type":"string"}},"required":["scene_index","visual_index","reason"],"additionalProperties":False}}},"required":["matches"],"additionalProperties":False}
+ prompt=("Align each recap scene to the most relevant actual visual description from the complete movie timeline. "
+ "A match must show the action, person, object or setting described by the narration, not merely a similar mood. "
+ "Do not invent visuals. Use each visual_index at most once. Keep the selected timestamps in strictly increasing movie order. "
+ "If no visual entry clearly supports a scene, set visual_index to -1 so its original timestamp is preserved. "
+ "Return one match for every scene.\nSCENES: "+json.dumps(scene_evidence,ensure_ascii=False)+
+ "\nVISUAL TIMELINE: "+json.dumps(visual_evidence,ensure_ascii=False))
+ try:
+  result=await ask(prompt,"You are a visual continuity editor. Match narration only to directly supporting footage evidence. Never guess.",schema_name="global_visual_alignment",schema=schema,max_completion_tokens=min(4096,max(1200,len(scenes)*100)))
+  by_scene={int(x.get("scene_index",-1)):x for x in result.get("matches",[]) if isinstance(x,dict)}
+  used=set();previous=-1.0;aligned=0
+  for i,scene in enumerate(scenes):
+   match=by_scene.get(i,{})
+   try:vi=int(match.get("visual_index",-1))
+   except (TypeError,ValueError):vi=-1
+   if vi<0 or vi>=len(visual_evidence) or vi in used:continue
+   item=visual_evidence[vi];start=float(item["timestamp"])
+   if start<0 or start+8>duration or start<=previous:continue
+   # Avoid a wildly distant match unless the visual evidence explicitly gives
+   # the scene's actual event; the whole-film match is allowed to move anywhere.
+   scene["source_start"]=start
+   scene["source_end"]=min(duration,start+18)
+   scene["visual"]=item["description"]
+   scene["visual_alignment_reason"]=str(match.get("reason",""))[:180]
+   used.add(vi);previous=start;aligned+=1
+  print("AHM_GLOBAL_VISUAL_ALIGNMENT_COMPLETE","aligned",aligned,"of",len(scenes),flush=True)
+ except Exception as exc:
+  print("AHM_GLOBAL_VISUAL_ALIGNMENT_FALLBACK",type(exc).__name__,str(exc)[:350],flush=True)
+ return scenes
+
 async def visually_match_scene(movie,scene,duration):
  # Verify the planned source clip against real frames using a vision-capable model.
  # If the vision API is unavailable, preserve the original timestamp and continue.
@@ -568,6 +607,7 @@ async def process(job_id,payload):
   update(job_id,stage="Building visual story timeline from the whole movie",progress=37)
   visual_timeline=await build_visual_timeline(movie,duration)
   recap=await plan_recap(transcript,duration,settings,visual_timeline)
+  recap["segments"]=await align_scenes_to_visual_timeline(recap["segments"],visual_timeline,duration)
   update(job_id,stage="Checking narration against original movie frames",progress=42)
   # Verify every chosen shot against sampled frames near its timestamp. Model errors safely fall back.
   total_visual_scenes=len(recap["segments"])
