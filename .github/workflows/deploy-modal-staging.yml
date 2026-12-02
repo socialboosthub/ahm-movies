@@ -1,0 +1,49 @@
+name: Deploy AHM Movies staging worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/intelligent-movie-director
+    paths:
+      - "worker/**"
+      - ".github/workflows/deploy-modal-staging.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    name: Validate and deploy staging worker
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: Check out development branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/intelligent-movie-director
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate Python syntax
+        run: |
+          python -m py_compile worker/modal_app.py worker/movie_api.py
+
+      - name: Check Modal credentials are configured
+        run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+
+      - name: Install Modal
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install modal
+
+      - name: Deploy separate staging app
+        run: |
+          modal deploy worker/modal_app.py --name ahm-movies-worker-staging
