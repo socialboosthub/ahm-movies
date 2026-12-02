@@ -229,10 +229,10 @@ async def build_visual_timeline(movie,duration):
   print("AHM_VISUAL_TIMELINE_SKIPPED","missing GROQ_API_KEY",flush=True)
   return []
  directory=Path(tempfile.mkdtemp(prefix="ahm-visual-index-"))
- interval=max(30.0,float(duration)/120.0)
+ interval=max(20.0,float(duration)/180.0)
  pattern=directory/"frame_%04d.jpg"
  try:
-  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.4f},scale=384:-1","-frames:v","120","-q:v","7",str(pattern)])
+  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.4f},scale=384:-1","-frames:v","180","-q:v","7",str(pattern)])
   frames=sorted(directory.glob("frame_*.jpg"))
   if not frames:
    print("AHM_VISUAL_TIMELINE_EMPTY",flush=True)
@@ -265,7 +265,7 @@ async def build_visual_timeline(movie,duration):
     print("AHM_VISUAL_TIMELINE_BATCH_FAILED",offset,type(exc).__name__,str(exc)[:220],flush=True)
    await asyncio.sleep(1.2)
   timeline.sort(key=lambda item:item["timestamp"])
-  print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),flush=True)
+  print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),"interval_seconds",round(interval,1),flush=True)
   return timeline
  except Exception as exc:
   print("AHM_VISUAL_TIMELINE_FAILED",type(exc).__name__,str(exc)[:300],flush=True)
@@ -297,7 +297,7 @@ Explain important characters when introduced: who they are, relationships, what 
 Create as many narration scenes as the story naturally needs. No minimum scene count, no forced word count, and no unnecessary repair requests. Use concise but complete natural sentences, preserve important cause-and-effect, and keep each episode under the 3-minute voice limit. Do not invent events or timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
 Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three chronological episodes with roughly equal story coverage; scene counts may vary naturally.
-Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (timestamps and descriptions are sampled from original frames; use these to select footage that visibly supports each narration, and never describe an action absent from the visual evidence): {json.dumps((visual_timeline or [])[:120],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
+Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (timestamps and descriptions are sampled from original frames; use these to select footage that visibly supports each narration, and never describe an action absent from the visual evidence): {json.dumps((visual_timeline or [])[:180],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
   accepted=[]
@@ -366,7 +366,7 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
   print("AHM_GLOBAL_VISUAL_ALIGNMENT_SKIPPED","missing scenes or visual evidence",flush=True)
   return scenes
  scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"planned_timestamp":round(float(s.get("source_start",0)),1)} for i,s in enumerate(scenes)]
- visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:120])]
+ visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:180])]
  schema={"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"scene_index":{"type":"integer"},"visual_index":{"type":"integer"},"reason":{"type":"string"}},"required":["scene_index","visual_index","reason"],"additionalProperties":False}}},"required":["matches"],"additionalProperties":False}
  prompt=("Align each recap scene to the most relevant actual visual description from the complete movie timeline. "
  "A match must show the action, person, object or setting described by the narration, not merely a similar mood. "
