@@ -303,22 +303,24 @@ async def plan_recap(rows,duration,settings,visual_timeline=None):
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
  prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
 Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
-Create enough narration scenes to tell the whole story clearly. Target about 650-780 narration words across all three parts (roughly 5-6 minutes total), usually 5-8 scenes per part when the story supports that. Each scene should normally contain 2-3 natural sentences of about 25-40 words. Do not stop after only a few scenes just to be brief. This is a quality target, NOT a hard minimum: never invent, pad, or repeat events to reach it, and do not reject a movie for having fewer scenes. Preserve important cause-and-effect and keep every episode under the 3-minute voice limit. Do not invent events or timestamps. NARRATIVE ORDER IS IMPORTANT: the segments array is the final order viewers will hear. You MAY open with a brief, truthful flash-forward from a powerful later moment to create curiosity, then clearly return to the beginning and explain how events led there. Do not sort narration by movie timestamp; keep the storytelling order you choose. Each segment's source timestamp must still point to the actual movie moment being described. Part 1: strong true hook, then setup, important characters, conflict, stakes and a meaningful cliffhanger. Part 2: direct story continuation, discoveries, motives, complications, twists and a turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences and the actual ending. Never omit or rush the ending.
-Every source timestamp must be grounded in transcript evidence and the visual timeline, within 0..{duration:.1f}, with clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Narration order may include a truthful flash-forward, so source timestamps do not have to increase with narration order. Do not select unrelated footage. If unsure, state only supported facts.
-Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Keep scenes in the chosen narration order and divide them into three contiguous story episodes with roughly equal story coverage; scene counts may vary naturally.
-Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (timestamps and descriptions are sampled from original frames; use these to select footage that visibly supports each narration, and never describe an action absent from the visual evidence): {json.dumps((visual_timeline or [])[:180],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
- recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
+Create enough narration scenes to tell the whole story clearly. Target about 650-780 narration words across all three parts (roughly 5-6 minutes total), usually 5-8 scenes per part when the story supports that. Each scene should normally contain 2-3 natural sentences of about 25-40 words. Do not stop after only a few scenes just to be brief. This is a quality target, NOT a hard minimum: never invent, pad, or repeat events to reach it, and do not reject a movie for having fewer scenes. Preserve important cause-and-effect and keep every episode under the 3-minute voice limit. Do not invent events or story anchors. NARRATIVE ORDER IS IMPORTANT: the segments array is the final order viewers will hear. You MAY open with a brief, truthful flash-forward from a powerful later moment to create curiosity, then clearly return to the beginning and explain how events led there. Do not sort narration by movie timestamp; keep the storytelling order you choose. You are the STORY WRITER, not the footage editor: write the narration and a rough transcript-grounded story_anchor for the event being explained. Do NOT choose final shot timestamps, clip durations or visual descriptions. A separate footage director will assign exact footage after the script is complete. Part 1: strong true hook, then setup, important characters, conflict, stakes and a meaningful cliffhanger. Part 2: direct story continuation, discoveries, motives, complications, twists and a turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences and the actual ending. Never omit or rush the ending.
+Every story_anchor must be grounded in transcript evidence and within 0..{duration:.1f}. These are rough event anchors only, not final footage instructions. The separate footage director must choose the actual shot timestamps from the visual timeline. Narration order may include a truthful flash-forward, so story anchors do not have to increase with narration order. If unsure, state only supported facts.
+Return exactly this STORY SCRIPT JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","story_anchor":10,"event":"short plot event"}}]}}. Do not include source_start, source_end or visual fields; those belong to the separate footage director. Keep scenes in the chosen narration order and divide them into three contiguous story episodes with roughly equal story coverage; scene counts may vary naturally.
+Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (sampled original frames; use this only to understand visible characters, places and story context. Do not assign shots or output visual descriptions): {json.dumps((visual_timeline or [])[:180],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
+ recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"story_anchor":{"type":"number"},"event":{"type":"string"}},"required":["part","narration","story_anchor","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
   accepted=[]
   for item in items:
    try:
-    part=int(item.get("part",1));start=float(item["source_start"]);end=float(item["source_end"])
+    part=int(item.get("part",1));start=float(item["story_anchor"])
    except (KeyError,TypeError,ValueError):
     continue
-   if part in (1,2,3) and 0<=start<duration and start<end:
+   if part in (1,2,3) and 0<=start<duration:
     item["part"]=part
+    item["story_anchor"]=start
+    # Keep a transcript-grounded fallback until the footage director assigns a shot.
     item["source_start"]=start
-    item["source_end"]=min(duration,max(start+min(8,duration-start),min(end,start+18)))
+    item["source_end"]=min(duration,start+18)
     accepted.append(item)
   return accepted
 
@@ -329,13 +331,13 @@ Language: {settings.get('language','English')}. Transcript evidence: {json.dumps
   print("AHM_RECAP_TIMESTAMP_REPAIR","initial_segments",len(segments),"valid_segments",len(valid),flush=True)
   repair_prompt=prompt+f"""
 
-REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minimum count or forced word length. Preserve narration order, source timestamps and the actual ending."""
-  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Preserve plot truth, the chosen narration order, detailed storytelling, source timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
+REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minimum count or forced word length. Preserve narration order, story anchors and the actual ending."""
+  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Preserve plot truth, the chosen narration order, detailed storytelling, story anchors and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   segments=repaired.get("segments",[])
   valid=collect_valid(segments)
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
  if len(valid)<3:
-  raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes. At least 3 usable scenes are needed to create three chronological parts.")
+  raise RuntimeError(f"The recap model returned only {len(valid)} usable story scenes. At least 3 usable scenes are needed to create three parts.")
  # Preserve the writer's intended narration order. A truthful flash-forward hook
  # may intentionally use footage from later in the movie before the story rewinds.
  # The footage director maps each narration scene to its own source timestamp below.
@@ -369,7 +371,7 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
  if any(wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
 NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episode under 420 words and the 3-minute limit. No minimum scenes or word count. Preserve story facts, narration order, and ending."""
-  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, narration order, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
+  repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, narration order, story anchors and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]))
   if valid:
    assign_balanced_parts(valid)
