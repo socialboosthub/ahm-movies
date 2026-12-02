@@ -303,7 +303,7 @@ async def plan_recap(rows,duration,settings,visual_timeline=None):
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
  prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
 Explain important characters when introduced: who they are, relationships, what they want, why they act, what happens, why it matters, and how each event causes the next. Never invent events, motives, dialogue, objects or outcomes. Keep names and relationships consistent. Avoid repetitive information and empty dramatic filler.
-Create enough narration scenes to tell the whole story clearly. Target about 650-780 narration words across all three parts (roughly 5-6 minutes total), usually 5-8 scenes per part when the story supports that. Each scene should normally contain 2-3 natural sentences of about 25-40 words. Do not stop after only a few scenes just to be brief. This is a quality target, NOT a hard minimum: never invent, pad, or repeat events to reach it, and do not reject a movie for having fewer scenes. Preserve important cause-and-effect and keep every episode under the 3-minute voice limit. Do not invent events or timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
+Create enough narration scenes to tell the whole story clearly. Target about 650-780 narration words across all three parts (roughly 5-6 minutes total), usually 5-8 scenes per part when the story supports that. Each scene should normally contain 2-3 natural sentences of about 25-40 words. Do not stop after only a few scenes just to be brief. This is a quality target, NOT a hard minimum: never invent, pad, or repeat events to reach it, and do not reject a movie for having fewer scenes. Preserve important cause-and-effect and keep every episode under the 3-minute voice limit. Do not invent events or timestamps. NARRATIVE ORDER IS IMPORTANT: the segments array is the final order viewers will hear. You MAY open with a brief, truthful flash-forward from a powerful later moment to create curiosity, then clearly return to the beginning and explain how events led there. Do not sort narration by movie timestamp; keep the storytelling order you choose. Each segment's source timestamp must still point to the actual movie moment being described. Part 1: strong true hook, then setup, important characters, conflict, stakes and a meaningful cliffhanger. Part 2: direct story continuation, discoveries, motives, complications, twists and a turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences and the actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
 Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three chronological episodes with roughly equal story coverage; scene counts may vary naturally.
 Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (timestamps and descriptions are sampled from original frames; use these to select footage that visibly supports each narration, and never describe an action absent from the visual evidence): {json.dumps((visual_timeline or [])[:180],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
@@ -336,12 +336,10 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
   print("AHM_RECAP_TIMESTAMP_REPAIR_RESULT","returned_segments",len(segments),"valid_segments",len(valid),flush=True)
  if len(valid)<3:
   raise RuntimeError(f"The recap model returned only {len(valid)} usable timestamped scenes. At least 3 usable scenes are needed to create three chronological parts.")
- # Put every recap scene in original-film time order before rendering. This prevents
- # a later plot event from being narrated over footage from an earlier scene.
- valid.sort(key=lambda x:x["source_start"])
- # Keep model-assigned episode boundaries when valid; otherwise repartition chronologically.
- # Balance the three chronological episodes by narration length, not scene count.
- # A long narration scene should not make one part much longer than the others.
+ # Preserve the writer's intended narration order. A truthful flash-forward hook
+ # may intentionally use footage from later in the movie before the story rewinds.
+ # The footage director maps each narration scene to its own source timestamp below.
+ # Balance the three contiguous story episodes by narration length, not scene count.
  def assign_balanced_parts(items):
   count=len(items)
   if count<3:
@@ -362,7 +360,6 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
   _,first,second=best
   for index,scene in enumerate(items):
    scene["part"]=1 if index<first else (2 if index<second else 3)
- valid.sort(key=lambda x:x["source_start"])
  assign_balanced_parts(valid)
  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
 
@@ -394,32 +391,40 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
  scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"planned_timestamp":round(float(s.get("source_start",0)),1)} for i,s in enumerate(scenes)]
  visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:180])]
  schema={"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"scene_index":{"type":"integer"},"visual_index":{"type":"integer"},"reason":{"type":"string"}},"required":["scene_index","visual_index","reason"],"additionalProperties":False}}},"required":["matches"],"additionalProperties":False}
- prompt=("Align each recap scene to the most relevant actual visual description from the complete movie timeline. "
- "A match must show the action, person, object or setting described by the narration, not merely a similar mood. "
- "Do not invent visuals. Use each visual_index at most once. Keep the selected timestamps in strictly increasing movie order. "
- "If no visual entry clearly supports a scene, set visual_index to -1 so its original timestamp is preserved. "
- "Return one match for every scene.\nSCENES: "+json.dumps(scene_evidence,ensure_ascii=False)+
+ prompt=("You are the dedicated footage director for a finished movie recap script. Match EACH narration scene to the strongest directly supporting visual evidence from the entire original movie. "
+ "The scene_index order is the FINAL narration order, not necessarily movie timestamp order: a true flash-forward hook may be followed by an earlier scene when the story rewinds. Do not reorder scenes. "
+ "A match must visibly support the specific action, person, object or setting described, not merely share a mood or feature the same actor. "
+ "Choose the exact visual timeline entry that best illustrates the narration. Reuse a visual entry only when that same shot/event genuinely supports more than one narration scene; do not force different footage just to avoid reuse. "
+ "Do not invent visuals or timestamps. If no entry clearly supports a scene, set visual_index to -1 so its original transcript-grounded timestamp can be checked locally. "
+ "Return one match for every scene, preserving scene_index values exactly.\nSCENES: "+json.dumps(scene_evidence,ensure_ascii=False)+
  "\nVISUAL TIMELINE: "+json.dumps(visual_evidence,ensure_ascii=False))
  try:
   result=await ask(prompt,"You are a visual continuity editor. Match narration only to directly supporting footage evidence. Never guess.",schema_name="global_visual_alignment",schema=schema,max_completion_tokens=min(4096,max(1200,len(scenes)*100)))
   by_scene={int(x.get("scene_index",-1)):x for x in result.get("matches",[]) if isinstance(x,dict)}
-  used=set();previous=-1.0;aligned=0
+  aligned=0;unmatched=0
   for i,scene in enumerate(scenes):
    match=by_scene.get(i,{})
    try:vi=int(match.get("visual_index",-1))
    except (TypeError,ValueError):vi=-1
-   if vi<0 or vi>=len(visual_evidence) or vi in used:continue
+   if vi<0 or vi>=len(visual_evidence):
+    scene["visual_alignment_status"]="unmatched"
+    unmatched+=1
+    continue
    item=visual_evidence[vi];start=float(item["timestamp"])
-   if start<0 or start+8>duration or start<=previous:continue
-   # Preserve the transcript-grounded timestamp so the later frame check can
-   # safely roll back a weak global description match instead of keeping it.
+   if start<0 or start+8>duration:
+    scene["visual_alignment_status"]="invalid_timestamp"
+    unmatched+=1
+    continue
+   # Preserve the transcript-grounded timestamp for local frame verification.
+   # Narration order can intentionally differ from movie order for a hook.
    scene.setdefault("planned_source_start",float(scene.get("source_start",0)))
    scene["source_start"]=start
    scene["source_end"]=min(duration,start+18)
    scene["visual"]=item["description"]
    scene["visual_alignment_reason"]=str(match.get("reason",""))[:180]
-   used.add(vi);previous=start;aligned+=1
-  print("AHM_GLOBAL_VISUAL_ALIGNMENT_COMPLETE","aligned",aligned,"of",len(scenes),flush=True)
+   scene["visual_alignment_status"]="matched_to_timeline"
+   aligned+=1
+  print("AHM_GLOBAL_VISUAL_ALIGNMENT_COMPLETE","aligned",aligned,"unmatched",unmatched,"of",len(scenes),flush=True)
  except Exception as exc:
   print("AHM_GLOBAL_VISUAL_ALIGNMENT_FALLBACK",type(exc).__name__,str(exc)[:350],flush=True)
  return scenes
