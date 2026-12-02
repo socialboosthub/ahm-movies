@@ -411,8 +411,13 @@ async def visually_match_scene(movie,scene,duration):
  # Verify the planned source clip against real frames using a vision-capable model.
  # If the vision API is unavailable, preserve the original timestamp and continue.
  key=os.getenv("GROQ_API_KEY","")
- if not key:return scene
  base=float(scene.get("source_start",0))
+ planned=float(scene.get("planned_source_start",base))
+ if not key:
+  scene["source_start"]=planned
+  scene["source_end"]=min(duration,planned+18)
+  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"missing vision key",flush=True)
+  return scene
  offsets=[0,3,6,9,12]
  candidates=[]
  for offset in offsets:
@@ -427,7 +432,11 @@ async def visually_match_scene(movie,scene,duration):
    print("AHM_FRAME_EXTRACTION_FAILED",type(exc).__name__,str(exc)[:160],flush=True)
   finally:
    frame.unlink(missing_ok=True)
- if len(candidates)<2:return scene
+ if len(candidates)<2:
+  scene["source_start"]=planned
+  scene["source_end"]=min(duration,planned+18)
+  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"insufficient candidate frames",flush=True)
+  return scene
  model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
  content=[{"type":"text","text":"You are checking movie recap footage. Narration: "+str(scene.get("narration",""))+"\\nChoose a candidate ONLY if it visibly supports the specific action, person, object or setting in the narration. A similar mood or unrelated character is NOT a match. If none of these frames clearly supports the narration, return best=-1 and explain why; do not guess. Reply ONLY JSON with fields best (integer index, or -1 for no match) and reason. Candidate timestamps: "+", ".join(f"{i}={t:.1f}s" for i,(t,_) in enumerate(candidates))}]
  for _,url in candidates:
