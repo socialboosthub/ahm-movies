@@ -29,7 +29,6 @@ worker_image = (
 # (Whisper, FFmpeg and Edge TTS) are installed only in the processing image.
 api_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
     .pip_install(
         "fastapi==0.115.14",
         "uvicorn[standard]==0.34.3",
@@ -64,6 +63,21 @@ def process_movie(job_id: str, payload: dict):
     if load_job(job_id) is None:
         raise RuntimeError(f"Queued job {job_id} was not found in persistent storage.")
     asyncio.run(process(job_id, payload))
+
+
+
+@app.function(
+    image=worker_image,
+    secrets=worker_secrets,
+    cpu=4,
+    memory=16384,
+    timeout=3600,
+    max_containers=1,
+)
+def create_movie_contact_sheet(job_id: str):
+    """Inspect a stored movie in the background without routing video through Vercel."""
+    from movie_api import build_contact_sheet
+    return build_contact_sheet(job_id)
 
 
 @app.function(
@@ -125,6 +139,7 @@ def fastapi_app():
             try:
                 from movie_api import app as api
                 api.state.dispatch_job = lambda job_id, payload: process_movie.spawn(job_id, payload)
+                api.state.dispatch_diagnostic = lambda job_id: create_movie_contact_sheet.spawn(job_id)
                 api_holder["app"] = api
                 print("AHM_API_LAZY_IMPORT_READY", flush=True)
             except Exception as exc:
