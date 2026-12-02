@@ -369,9 +369,39 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
  def episode_words(items):
   return {p:sum(len(str(x.get("narration","")).split()) for x in items if int(x.get("part",1))==p) for p in (1,2,3)}
  wc=episode_words(valid)
+ total_words=sum(wc.values())
+ if len(valid)<15 or total_words<780 or any(counts[p]<5 for p in (1,2,3)):
+  # A short draft can technically render but still fail the user's story-coverage
+  # goal. Ask for a completeness pass using the same transcript evidence.
+  completeness_prompt=prompt+f"""
+QUALITY COMPLETENESS PASS: The current draft has {len(valid)} scenes, {total_words} total narration words, per-part scene counts {counts}, and per-part word counts {wc}. This is likely too compressed for a full cinematic recap. Expand it with additional DISTINCT, important, transcript-supported story beats: character introductions and motives, cause-and-effect transitions, discoveries, reversals, consequences, the climax and the actual ending. Aim for 6-9 scenes per part and about 900-1050 total words, while keeping every part below 420 words. Keep simple natural language and engaging narration. Preserve the current hook and story order where truthful. Do not repeat, pad, invent, or add unsupported events. If the transcript genuinely does not support more meaningful scenes, return the best shorter version rather than fabricate.
+CURRENT DRAFT: {json.dumps({"title":result.get("title","Movie Recap"),"segments":[{"part":x["part"],"narration":x.get("narration",""),"story_anchor":x["story_anchor"],"event":x.get("event","")} for x in valid]},ensure_ascii=False)}"""
+  try:
+   expanded_result=await ask(completeness_prompt,"You are a meticulous story editor. Improve coverage using only the supplied transcript evidence. Do not invent or pad. Return the complete improved script as structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=8192)
+   expanded=collect_valid(expanded_result.get("segments",[]))
+   if len(expanded)>=3:
+    assign_balanced_parts(expanded)
+    expanded_words=episode_words(expanded)
+    expanded_counts={p:sum(1 for x in expanded if x["part"]==p) for p in (1,2,3)}
+    expanded_total=sum(expanded_words.values())
+    safe_parts=all(0<expanded_words[p]<=420 and expanded_counts[p]>0 for p in (1,2,3))
+    improved=(len(expanded)>len(valid) or expanded_total>total_words+60)
+    if safe_parts and improved:
+     valid=expanded
+     wc=expanded_words
+     counts=expanded_counts
+     total_words=expanded_total
+     print("AHM_RECAP_COMPLETENESS_PASS_ACCEPTED","scenes",len(valid),"words",total_words,"part_counts",counts,flush=True)
+    else:
+     print("AHM_RECAP_COMPLETENESS_PASS_KEPT_DRAFT","candidate_scenes",len(expanded),"candidate_words",expanded_total,"candidate_parts",expanded_counts,"safe",safe_parts,flush=True)
+   else:
+    print("AHM_RECAP_COMPLETENESS_PASS_KEPT_DRAFT","candidate_scenes",len(expanded),flush=True)
+  except Exception as exc:
+   print("AHM_RECAP_COMPLETENESS_PASS_FAILED",type(exc).__name__,str(exc)[:300],flush=True)
  if any(wc[p]>420 for p in (1,2,3)):
   repair_prompt=prompt+f"""
-NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episode under 420 words and the 3-minute limit. No minimum scenes or word count. Preserve story facts, narration order, and ending."""
+NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episode under 420 words and the 3-minute limit. Aim to preserve 6-9 distinct scenes per part where the transcript supports them. Preserve story facts, narration order, and ending; do not compress the story into only a few scenes."""
+
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, narration order, story anchors and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]))
   if valid:
@@ -760,7 +790,16 @@ async def process(job_id,payload):
    if seconds>180:raise RuntimeError(f"Part {part} exceeds 3 minutes ({seconds}s); refusing to export.")
    s3.upload_file(str(out),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"video/mp4"})
    episodes.append({"title":f"Part {part}","part":part,"duration":f"{seconds//60}:{seconds%60:02}","download_url":download_url(s3,key)})
-  update(job_id,status="completed",stage="Three recap episodes ready",progress=100,episodes=episodes,recap_script=recap)
+  visual_counts={
+   "scenes":len(recap.get("segments",[])),
+   "timeline_matches":sum(1 for x in recap.get("segments",[]) if x.get("visual_alignment_status")=="matched_to_timeline"),
+   "locally_verified":sum(1 for x in recap.get("segments",[]) if x.get("visual_check")),
+   "unmatched":sum(1 for x in recap.get("segments",[]) if x.get("visual_alignment_status")=="unmatched"),
+   "timeline_entries":len(visual_timeline or []),
+   "narration_words":sum(len(str(x.get("narration","")).split()) for x in recap.get("segments",[])),
+   "part_scene_counts":{str(p):sum(1 for x in recap.get("segments",[]) if int(x.get("part",1))==p) for p in (1,2,3)}
+  }
+  update(job_id,status="completed",stage="Three recap episodes ready",progress=100,episodes=episodes,recap_script=recap,visual_timeline=visual_timeline[:360],visual_diagnostics=visual_counts)
  except Exception as exc:
   print("AHM_JOB_PROCESSING_FAILED",job_id,type(exc).__name__,str(exc)[:1200],flush=True)
   traceback.print_exc()
