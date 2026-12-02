@@ -379,18 +379,17 @@ NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episo
   counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
   if any(wc[p]>420 for p in (1,2,3)):
    raise RuntimeError(f"Recap narration exceeds the 3-minute safety limit: words {wc}.")
- # Keep the planner's evidence-backed final scene timestamp. Never replace it
- # with arbitrary footage near the file's end, which can contradict the ending.
+ # Keep the story writer's event anchor as a safe fallback until the footage
+ # director assigns and verifies an actual source clip.
  return {"title":result.get("title","Movie Recap"),"segments":valid}
 
 async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
- # Match every narration scene against visual evidence from across the full movie
- # in ONE structured request, rather than only checking five frames near its
- # transcript-selected timestamp.
+ # Dedicated footage-director pass: match the completed script to visual evidence
+ # across the full movie before the local frame-level verification pass.
  if not scenes or not visual_timeline:
   print("AHM_GLOBAL_VISUAL_ALIGNMENT_SKIPPED","missing scenes or visual evidence",flush=True)
   return scenes
- scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"planned_timestamp":round(float(s.get("source_start",0)),1)} for i,s in enumerate(scenes)]
+ scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"story_anchor":round(float(s.get("story_anchor",s.get("source_start",0))),1)} for i,s in enumerate(scenes)]
  visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:180])]
  schema={"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"scene_index":{"type":"integer"},"visual_index":{"type":"integer"},"reason":{"type":"string"}},"required":["scene_index","visual_index","reason"],"additionalProperties":False}}},"required":["matches"],"additionalProperties":False}
  prompt=("You are the dedicated footage director for a finished movie recap script. Match EACH narration scene to the strongest directly supporting visual evidence from the entire original movie. "
@@ -417,7 +416,7 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
     scene["visual_alignment_status"]="invalid_timestamp"
     unmatched+=1
     continue
-   # Preserve the transcript-grounded timestamp for local frame verification.
+   # Preserve the story anchor for local frame verification if the visual match fails.
    # Narration order can intentionally differ from movie order for a hook.
    scene.setdefault("planned_source_start",float(scene.get("source_start",0)))
    scene["source_start"]=start
