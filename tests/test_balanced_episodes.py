@@ -30,6 +30,20 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertGreater(parts.count(2), 0)
         self.assertGreater(parts.count(3), 0)
 
+    def test_story_writer_cliffhanger_part_boundaries_are_preserved(self):
+        items = [
+            {"part": 1, "narration": " ".join(["word"] * 90)},
+            {"part": 1, "narration": " ".join(["word"] * 90)},
+            {"part": 2, "narration": " ".join(["word"] * 20)},
+            {"part": 2, "narration": " ".join(["word"] * 20)},
+            {"part": 3, "narration": " ".join(["word"] * 80)},
+            {"part": 3, "narration": " ".join(["word"] * 80)},
+        ]
+
+        assign_balanced_parts(items)
+
+        self.assertEqual([item["part"] for item in items], [1, 1, 2, 2, 3, 3])
+
     def test_extremely_uneven_scenes_keep_story_order(self):
         items = [
             {"narration": " ".join(["word"] * count)}
