@@ -419,7 +419,7 @@ async def visually_match_scene(movie,scene,duration):
    frame.unlink(missing_ok=True)
  if len(candidates)<2:return scene
  model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
- content=[{"type":"text","text":"You are checking movie recap footage. Narration: "+str(scene.get("narration",""))+"\\nChoose the candidate frame that best visually illustrates the narration. Prefer visible actions/objects/people directly relevant to the spoken sentence, not merely a similar mood. If none fits, choose 0. Reply ONLY JSON with fields best (index number) and reason (short explanation). Candidate timestamps: "+", ".join(f"{i}={t:.1f}s" for i,(t,_) in enumerate(candidates))}]
+ content=[{"type":"text","text":"You are checking movie recap footage. Narration: "+str(scene.get("narration",""))+"\\nChoose a candidate ONLY if it visibly supports the specific action, person, object or setting in the narration. A similar mood or unrelated character is NOT a match. If none of these frames clearly supports the narration, return best=-1 and explain why; do not guess. Reply ONLY JSON with fields best (integer index, or -1 for no match) and reason. Candidate timestamps: "+", ".join(f"{i}={t:.1f}s" for i,(t,_) in enumerate(candidates))}]
  for _,url in candidates:
   content.append({"type":"image_url","image_url":{"url":url}})
  payload={"model":model,"temperature":0,"max_completion_tokens":300,"messages":[{"role":"user","content":content}]}
@@ -430,8 +430,10 @@ async def visually_match_scene(movie,scene,duration):
   raw=r.json()["choices"][0]["message"]["content"]
   match=re.search(r"\{.*\}",raw,re.S)
   decision=json.loads(match.group(0) if match else raw)
-  index=int(decision.get("best",0))
-  if index<0 or index>=len(candidates):index=0
+  index=int(decision.get("best",-1))
+  if index<0 or index>=len(candidates):
+   print("AHM_VISUAL_MATCH_NO_CONFIDENT_FRAME",scene.get("source_start"),str(decision.get("reason",""))[:180],flush=True)
+   return scene
   chosen=candidates[index][0]
   scene["source_start"]=chosen
   scene["source_end"]=min(duration,chosen+18)
