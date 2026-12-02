@@ -229,10 +229,11 @@ async def build_visual_timeline(movie,duration):
   print("AHM_VISUAL_TIMELINE_SKIPPED","missing GROQ_API_KEY",flush=True)
   return []
  directory=Path(tempfile.mkdtemp(prefix="ahm-visual-index-"))
- interval=max(20.0,float(duration)/180.0)
+ frame_cap=360
+ interval=max(8.0,float(duration)/frame_cap)
  pattern=directory/"frame_%04d.jpg"
  try:
-  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.4f},scale=384:-1","-frames:v","180","-q:v","7",str(pattern)])
+  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.4f},scale=384:-1","-frames:v",str(frame_cap),"-q:v","7",str(pattern)])
   frames=sorted(directory.glob("frame_*.jpg"))
   if not frames:
    print("AHM_VISUAL_TIMELINE_EMPTY",flush=True)
@@ -269,12 +270,12 @@ async def build_visual_timeline(movie,duration):
      if 0<=index<len(batch):
       description=str(item.get("description","")).strip()
       if description:
-       timeline.append({"timestamp":round((offset+index)*interval,1),"visual":description[:240]})
+       timeline.append({"timestamp":round((offset+index)*interval,1),"visual":description[:200]})
    except Exception as exc:
     print("AHM_VISUAL_TIMELINE_BATCH_FAILED",offset,type(exc).__name__,str(exc)[:220],flush=True)
    await asyncio.sleep(1.2)
   timeline.sort(key=lambda item:item["timestamp"])
-  print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),"interval_seconds",round(interval,1),flush=True)
+  print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),"frame_cap",frame_cap,"interval_seconds",round(interval,1),flush=True)
   return timeline
  except Exception as exc:
   print("AHM_VISUAL_TIMELINE_FAILED",type(exc).__name__,str(exc)[:300],flush=True)
@@ -390,7 +391,7 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
   print("AHM_GLOBAL_VISUAL_ALIGNMENT_SKIPPED","missing scenes or visual evidence",flush=True)
   return scenes
  scene_evidence=[{"scene_index":i,"event":str(s.get("event",""))[:180],"narration":str(s.get("narration",""))[:360],"story_anchor":round(float(s.get("story_anchor",s.get("source_start",0))),1)} for i,s in enumerate(scenes)]
- visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:180])]
+ visual_evidence=[{"visual_index":i,"timestamp":round(float(v.get("timestamp",0)),1),"description":str(v.get("visual",""))[:220]} for i,v in enumerate(visual_timeline[:360])]
  schema={"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"scene_index":{"type":"integer"},"visual_index":{"type":"integer"},"reason":{"type":"string"}},"required":["scene_index","visual_index","reason"],"additionalProperties":False}}},"required":["matches"],"additionalProperties":False}
  prompt=("You are the dedicated footage director for a finished movie recap script. Match EACH narration scene to the strongest directly supporting visual evidence from the entire original movie. "
  "The scene_index order is the FINAL narration order, not necessarily movie timestamp order: a true flash-forward hook may be followed by an earlier scene when the story rewinds. Do not reorder scenes. "
