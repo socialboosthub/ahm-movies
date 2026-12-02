@@ -420,6 +420,7 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
    # Preserve the story anchor for local frame verification if the visual match fails.
    # Narration order can intentionally differ from movie order for a hook.
    scene.setdefault("planned_source_start",float(scene.get("source_start",0)))
+   scene["timeline_source_start"]=start
    scene["source_start"]=start
    scene["source_end"]=min(duration,start+18)
    scene["visual"]=item["description"]
@@ -436,10 +437,13 @@ async def visually_match_scene(movie,scene,duration):
  # If the vision API is unavailable, preserve the original timestamp and continue.
  key=os.getenv("GROQ_API_KEY","")
  base=float(scene.get("source_start",0))
- planned=float(scene.get("planned_source_start",base))
+ story_anchor=float(scene.get("planned_source_start",base))
+ # Keep the global footage director's selected shot if local verification cannot
+ # improve it. Fall back to the transcript anchor only when no global match exists.
+ fallback=float(scene.get("timeline_source_start",story_anchor))
  if not key:
-  scene["source_start"]=planned
-  scene["source_end"]=min(duration,planned+18)
+  scene["source_start"]=fallback
+  scene["source_end"]=min(duration,fallback+18)
   print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"missing vision key",flush=True)
   return scene
  # Search around the director's chosen timestamp, not only the first 12 seconds.
@@ -463,9 +467,9 @@ async def visually_match_scene(movie,scene,duration):
   finally:
    frame.unlink(missing_ok=True)
  if len(candidates)<2:
-  scene["source_start"]=planned
-  scene["source_end"]=min(duration,planned+18)
-  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"insufficient candidate frames",flush=True)
+  scene["source_start"]=fallback
+  scene["source_end"]=min(duration,fallback+18)
+  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",fallback,"insufficient candidate frames",flush=True)
   return scene
  model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
  content=[{"type":"text","text":"You are checking movie recap footage. Narration: "+str(scene.get("narration",""))+"\\nChoose a candidate ONLY if it visibly supports the specific action, person, object or setting in the narration. A similar mood or unrelated character is NOT a match. If none of these frames clearly supports the narration, return best=-1 and explain why; do not guess. Reply ONLY JSON with fields best (integer index, or -1 for no match) and reason. Candidate timestamps: "+", ".join(f"{i}={t:.1f}s" for i,(t,_) in enumerate(candidates))}]
@@ -481,7 +485,6 @@ async def visually_match_scene(movie,scene,duration):
   decision=json.loads(match.group(0) if match else raw)
   index=int(decision.get("best",-1))
   if index<0 or index>=len(candidates):
-   fallback=float(scene.get("planned_source_start",base))
    scene["source_start"]=fallback
    scene["source_end"]=min(duration,fallback+18)
    print("AHM_VISUAL_MATCH_NO_CONFIDENT_FRAME_ROLLBACK",base,"to",fallback,str(decision.get("reason",""))[:180],flush=True)
@@ -492,7 +495,6 @@ async def visually_match_scene(movie,scene,duration):
   scene["visual_check"]=str(decision.get("reason",""))[:200]
   print("AHM_VISUAL_MATCH",chosen,scene.get("visual_check",""),flush=True)
  except Exception as exc:
-  fallback=float(scene.get("planned_source_start",base))
   scene["source_start"]=fallback
   scene["source_end"]=min(duration,fallback+18)
   print("AHM_VISUAL_MATCH_FALLBACK_ROLLBACK",base,"to",fallback,type(exc).__name__,str(exc)[:300],flush=True)
