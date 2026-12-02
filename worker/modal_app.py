@@ -43,6 +43,7 @@ api_image = (
     )
 )
 
+# Separate long-running visual inspection from the short HTTP request lifecycle.
 app = modal.App("ahm-movies-worker")
 worker_secrets = [modal.Secret.from_name("ahm-movies-secrets")]
 
