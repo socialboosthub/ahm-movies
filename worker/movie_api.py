@@ -248,9 +248,18 @@ async def build_visual_timeline(movie,duration):
     content.append({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+base64.b64encode(path.read_bytes()).decode("ascii")}})
    payload={"model":model,"temperature":0,"max_completion_tokens":900,"messages":[{"role":"user","content":content}]}
    try:
-    async with httpx.AsyncClient(timeout=90) as client:
-     response=await client.post(os.getenv("LLM_BASE_URL","https://api.groq.com/openai/v1").rstrip("/")+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json=payload)
-    response.raise_for_status()
+    response=None
+    for attempt in range(4):
+     async with httpx.AsyncClient(timeout=90) as client:
+      response=await client.post(os.getenv("LLM_BASE_URL","https://api.groq.com/openai/v1").rstrip("/")+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json=payload)
+     if response.status_code==429 or response.status_code>=500:
+      if attempt<3:
+       wait_seconds=2*(attempt+1)
+       print("AHM_VISUAL_TIMELINE_RETRY",offset,"attempt",attempt+1,"status",response.status_code,"wait",wait_seconds,flush=True)
+       await asyncio.sleep(wait_seconds)
+       continue
+     response.raise_for_status()
+     break
     raw=response.json()["choices"][0]["message"]["content"]
     match=re.search(r"\{.*\}",raw,re.S)
     data=json.loads(match.group(0) if match else raw)
