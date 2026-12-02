@@ -417,7 +417,7 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
     scene["visual_alignment_status"]="invalid_timestamp"
     unmatched+=1
     continue
-   # Preserve the story anchor for local frame verification if the visual match fails.
+   # Preserve the story anchor as a fallback only when no global visual match exists.
    # Narration order can intentionally differ from movie order for a hook.
    scene.setdefault("planned_source_start",float(scene.get("source_start",0)))
    scene["timeline_source_start"]=start
@@ -444,7 +444,7 @@ async def visually_match_scene(movie,scene,duration):
  if not key:
   scene["source_start"]=fallback
   scene["source_end"]=min(duration,fallback+18)
-  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"missing vision key",flush=True)
+  print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",fallback,"missing vision key",flush=True)
   return scene
  # Search around the director's chosen timestamp, not only the first 12 seconds.
  # This gives the verifier a chance to find the actual action if the coarse
