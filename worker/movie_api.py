@@ -349,6 +349,12 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
    for index,scene in enumerate(items):
     scene["part"]=index+1
    return
+  # Preserve the story writer's intentional cliffhanger boundaries whenever
+  # the three parts are already contiguous and non-empty.
+  existing_parts=[int(scene.get("part",0)) for scene in items]
+  if existing_parts==sorted(existing_parts) and set(existing_parts)=={1,2,3}:
+   return
+  # If the writer's part labels are malformed, rebalance by narration length.
   weights=[max(1,len(str(scene.get("narration","")).split())) for scene in items]
   prefix=[0]
   for weight in weights:prefix.append(prefix[-1]+weight)
