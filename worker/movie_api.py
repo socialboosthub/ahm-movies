@@ -441,10 +441,16 @@ async def visually_match_scene(movie,scene,duration):
   scene["source_end"]=min(duration,planned+18)
   print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",planned,"missing vision key",flush=True)
   return scene
- offsets=[0,3,6,9,12]
+ # Search around the director's chosen timestamp, not only the first 12 seconds.
+ # This gives the verifier a chance to find the actual action if the coarse
+ # timeline sample landed just before or after the best shot.
+ offsets=[-24,-12,-6,0,6,12,24]
  candidates=[]
+ seen_times=set()
  for offset in offsets:
-  t=max(0,min(duration-1,base+offset))
+  t=round(max(0,min(duration-1,base+offset)),1)
+  if t in seen_times:continue
+  seen_times.add(t)
   frame=Path(tempfile.gettempdir())/f"ahm_frame_{uuid.uuid4().hex}.jpg"
   try:
    run(["ffmpeg","-y","-ss",str(t),"-i",str(movie),"-frames:v","1","-vf","scale=512:-1","-q:v","5",str(frame)])
