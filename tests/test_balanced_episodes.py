@@ -5,7 +5,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "worker" / "movie_api.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 function = next(
-    node for node in tree.body
+    node for node in ast.walk(tree)
     if isinstance(node, ast.FunctionDef) and node.name == "assign_balanced_parts"
 )
 namespace = {}
