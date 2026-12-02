@@ -28,7 +28,7 @@ jobs:
       - name: Check JavaScript
         run: node --check public/app.js && node --check server.js
       - name: Check Python worker
-        run: python -m py_compile worker/movie_api.py
+        run: python -m py_compile worker/movie_api.py worker/modal_app.py
       - name: Test chronological episode balancing
         run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Check patch whitespace
