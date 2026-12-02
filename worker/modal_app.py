@@ -29,6 +29,7 @@ worker_image = (
 # (Whisper, FFmpeg and Edge TTS) are installed only in the processing image.
 api_image = (
     modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
     .pip_install(
         "fastapi==0.115.14",
         "uvicorn[standard]==0.34.3",
