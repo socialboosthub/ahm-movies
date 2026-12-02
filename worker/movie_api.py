@@ -340,12 +340,30 @@ REPAIR REQUIREMENT: Return any grounded scenes the story supports, with no minim
  # a later plot event from being narrated over footage from an earlier scene.
  valid.sort(key=lambda x:x["source_start"])
  # Keep model-assigned episode boundaries when valid; otherwise repartition chronologically.
- # Always assign accepted scenes by chronological thirds. This avoids episode gaps
- # and accepts imperfect model counts (e.g. 26 usable scenes) without rejecting a movie.
+ # Balance the three chronological episodes by narration length, not scene count.
+ # A long narration scene should not make one part much longer than the others.
+ def assign_balanced_parts(items):
+  count=len(items)
+  if count<3:
+   for index,scene in enumerate(items):
+    scene["part"]=index+1
+   return
+  weights=[max(1,len(str(scene.get("narration","")).split())) for scene in items]
+  prefix=[0]
+  for weight in weights:prefix.append(prefix[-1]+weight)
+  target=prefix[-1]/3
+  best=None
+  for first in range(1,count-1):
+   for second in range(first+1,count):
+    totals=(prefix[first],prefix[second]-prefix[first],prefix[count]-prefix[second])
+    score=sum((value-target)**2 for value in totals)
+    if best is None or score<best[0]:
+     best=(score,first,second)
+  _,first,second=best
+  for index,scene in enumerate(items):
+   scene["part"]=1 if index<first else (2 if index<second else 3)
  valid.sort(key=lambda x:x["source_start"])
- boundaries=[round(len(valid)/3),round(2*len(valid)/3)]
- for index,scene in enumerate(valid):
-  scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
+ assign_balanced_parts(valid)
  counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
 
  def episode_words(items):
@@ -357,8 +375,7 @@ NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episo
   repaired=await ask(repair_prompt,"You are a cinematic movie recap storyteller. Make each episode detailed, understandable and not rushed. Preserve plot facts, chronology, timestamps and actual ending. Return only structured JSON.",schema_name="movie_recap",schema=recap_schema,max_completion_tokens=4096)
   valid=collect_valid(repaired.get("segments",[]));valid.sort(key=lambda x:x["source_start"])
   if valid:
-   boundaries=[round(len(valid)/3),round(2*len(valid)/3)]
-   for index,scene in enumerate(valid):scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
+   assign_balanced_parts(valid)
   wc=episode_words(valid)
   counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
   if any(wc[p]>420 for p in (1,2,3)):
