@@ -4,6 +4,7 @@ on:
     branches:
       - feature/movie-recap-rebuild
       - feature/modal-worker
+      - feature/intelligent-movie-director
     paths:
       - "public/**"
       - "worker/**"
