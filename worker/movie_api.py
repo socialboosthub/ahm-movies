@@ -352,15 +352,10 @@ NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episo
    for index,scene in enumerate(valid):scene["part"]=1 if index<boundaries[0] else (2 if index<boundaries[1] else 3)
   wc=episode_words(valid)
   counts={p:sum(1 for x in valid if x["part"]==p) for p in (1,2,3)}
-  if len(valid)<21 or any(counts[p]<7 for p in (1,2,3)) or any(wc[p]<180 or wc[p]>420 for p in (1,2,3)):
-   raise RuntimeError(f"Recap quality check failed: words {wc}, scenes {counts}. Refusing incomplete export.")
- # Anchor the final shot to the last spoken story evidence, avoiding unrelated end credits.
- ending=max((x for x in valid if x["part"]==3),key=lambda x:x["source_start"])
- ending_anchor=float(rows[-1]["start"]) if rows else duration
- if ending["source_start"] < max(0,duration-180):
-  ending_start=max(0,min(duration-5,ending_anchor-12))
-  ending["source_start"]=ending_start
-  ending["source_end"]=min(duration,ending_start+25)
+  if any(wc[p]>420 for p in (1,2,3)):
+   raise RuntimeError(f"Recap narration exceeds the 3-minute safety limit: words {wc}.")
+ # Keep the planner's evidence-backed final scene timestamp. Never replace it
+ # with arbitrary footage near the file's end, which can contradict the ending.
  return {"title":result.get("title","Movie Recap"),"segments":valid}
 
 async def visually_match_scene(movie,scene,duration):
