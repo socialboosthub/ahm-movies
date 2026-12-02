@@ -877,24 +877,26 @@ def get_job(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
  if not job:raise HTTPException(404,"Job not found.")
  return job
 
-@app.get("/diagnostics/{job_id}/contact-sheet")
-def create_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
- auth(x_ahm_worker_token)
- if not re.fullmatch(r"[a-fA-F0-9]{32}",job_id):
-  raise HTTPException(400,"Invalid diagnostic job ID.")
- job=load_job(job_id,refresh=True)
- if not job:raise HTTPException(404,"Job not found.")
- payload=job.get("payload") or {}
- segment_keys=payload.get("segment_keys") or []
- object_key=payload.get("object_key")
- if segment_keys:
-  if not isinstance(segment_keys,list) or not 2<=len(segment_keys)<=24 or any(not isinstance(k,str) or not k.startswith("incoming/") or ".." in k for k in segment_keys):
-   raise HTTPException(409,"Stored movie section keys are invalid.")
- elif not isinstance(object_key,str) or not object_key.startswith("incoming/") or ".." in object_key:
-  raise HTTPException(409,"This job does not contain a valid original movie key.")
+
+def write_diagnostic_state(job_id,state):
+ body=json.dumps(state,ensure_ascii=False).encode("utf-8")
+ store().put_object(Bucket=os.environ["R2_BUCKET"],Key=f"diagnostics/{job_id}/status.json",Body=body,ContentType="application/json")
+
+def build_contact_sheet(job_id):
  tmp=Path(tempfile.mkdtemp(prefix="ahm-diagnostic-"))
  try:
+  job=load_job(job_id,refresh=True)
+  if not job:raise RuntimeError("Stored movie job was not found.")
+  payload=job.get("payload") or {}
+  segment_keys=payload.get("segment_keys") or []
+  object_key=payload.get("object_key")
+  if segment_keys:
+   if not isinstance(segment_keys,list) or not 2<=len(segment_keys)<=24 or any(not isinstance(k,str) or not k.startswith("incoming/") or ".." in k for k in segment_keys):
+    raise RuntimeError("Stored movie section keys are invalid.")
+  elif not isinstance(object_key,str) or not object_key.startswith("incoming/") or ".." in object_key:
+   raise RuntimeError("This job does not contain a valid original movie key.")
   client=store()
+  write_diagnostic_state(job_id,{"status":"running","job_id":job_id})
   movie=tmp/"source.mp4"
   if segment_keys:
    segment_paths=[]
@@ -913,7 +915,7 @@ def create_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=N
    client.download_file(os.environ["R2_BUCKET"],object_key,str(movie))
   probe=json.loads(run(["ffprobe","-v","error","-show_entries","format=duration","-of","json",str(movie)]))
   duration=float(probe["format"]["duration"])
-  if not 60<=duration<=14400:raise HTTPException(422,"Original movie duration is outside the supported 1–240 minute range.")
+  if not 60<=duration<=14400:raise RuntimeError("Original movie duration is outside the supported 1–240 minute range.")
   frame_count=48
   interval=duration/frame_count
   frames=tmp/"frame_%03d.jpg"
@@ -924,14 +926,47 @@ def create_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=N
   run(["ffmpeg","-y","-framerate","1","-i",str(frames),"-vf","tile=6x8:padding=8:margin=8:color=black","-frames:v","1","-q:v","4",str(sheet)])
   key=f"diagnostics/{job_id}/full-movie-contact-sheet.jpg"
   client.upload_file(str(sheet),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"image/jpeg"})
-  url=client.generate_presigned_url("get_object",Params={"Bucket":os.environ["R2_BUCKET"],"Key":key,"ResponseContentType":"image/jpeg"},ExpiresIn=3600)
-  samples=[{"index":i,"timestamp_seconds":round(i*interval,1)} for i in range(len(extracted))]
+  state={"status":"completed","job_id":job_id,"duration_seconds":round(duration,1),"frames_sampled":len(extracted),"frame_interval_seconds":round(interval,2),"samples":[{"index":i,"timestamp_seconds":round(i*interval,1)} for i in range(len(extracted))],"contact_sheet_key":key}
+  write_diagnostic_state(job_id,state)
   print("AHM_DIAGNOSTIC_CONTACT_SHEET_READY",job_id,"duration",round(duration,1),"frames",len(extracted),"key",key,flush=True)
-  return {"ok":True,"job_id":job_id,"duration_seconds":round(duration,1),"frames_sampled":len(extracted),"frame_interval_seconds":round(interval,2),"samples":samples,"contact_sheet_key":key,"download_url":url,"expires_in_seconds":3600}
- except HTTPException:
-  raise
+  return state
  except Exception as exc:
   print("AHM_DIAGNOSTIC_CONTACT_SHEET_FAILED",job_id,type(exc).__name__,str(exc)[:800],flush=True)
-  raise HTTPException(500,f"Could not inspect stored movie footage: {type(exc).__name__}: {str(exc)[:400]}")
+  try:write_diagnostic_state(job_id,{"status":"failed","job_id":job_id,"error":f"{type(exc).__name__}: {str(exc)[:400]}"})
+  except Exception as save_exc:print("AHM_DIAGNOSTIC_STATE_SAVE_FAILED",job_id,type(save_exc).__name__,str(save_exc)[:300],flush=True)
+  raise
  finally:
   shutil.rmtree(tmp,ignore_errors=True)
+
+@app.post("/diagnostics/{job_id}/contact-sheet")
+def start_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
+ auth(x_ahm_worker_token)
+ if not re.fullmatch(r"[a-fA-F0-9]{32}",job_id):raise HTTPException(400,"Invalid diagnostic job ID.")
+ job=load_job(job_id,refresh=True)
+ if not job:raise HTTPException(404,"Job not found.")
+ try:
+  obj=store().get_object(Bucket=os.environ["R2_BUCKET"],Key=f"diagnostics/{job_id}/status.json")
+  state=json.loads(obj["Body"].read().decode("utf-8"))
+ except Exception:state={}
+ if state.get("status") in ("queued","running","completed"):return {"ok":True,**state}
+ write_diagnostic_state(job_id,{"status":"queued","job_id":job_id})
+ dispatcher=getattr(app.state,"dispatch_diagnostic",None)
+ if dispatcher is None:raise HTTPException(503,"Diagnostic worker dispatcher is unavailable.")
+ try:dispatcher(job_id)
+ except Exception as exc:
+  write_diagnostic_state(job_id,{"status":"failed","job_id":job_id,"error":f"{type(exc).__name__}: {str(exc)[:300]}"})
+  raise HTTPException(503,"Could not queue movie inspection: "+str(exc)[:300])
+ return {"ok":True,"status":"queued","job_id":job_id}
+
+@app.get("/diagnostics/{job_id}/contact-sheet")
+def get_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
+ auth(x_ahm_worker_token)
+ if not re.fullmatch(r"[a-fA-F0-9]{32}",job_id):raise HTTPException(400,"Invalid diagnostic job ID.")
+ try:
+  obj=store().get_object(Bucket=os.environ["R2_BUCKET"],Key=f"diagnostics/{job_id}/status.json")
+  state=json.loads(obj["Body"].read().decode("utf-8"))
+ except Exception:raise HTTPException(404,"Movie inspection has not been requested yet.")
+ if state.get("status")=="completed" and state.get("contact_sheet_key"):
+  state["download_url"]=store().generate_presigned_url("get_object",Params={"Bucket":os.environ["R2_BUCKET"],"Key":state["contact_sheet_key"],"ResponseContentType":"image/jpeg"},ExpiresIn=3600)
+  state["expires_in_seconds"]=3600
+ return {"ok":True,**state}
