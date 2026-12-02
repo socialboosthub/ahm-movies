@@ -29,6 +29,6 @@ jobs:
       - name: Check Python worker
         run: python -m py_compile worker/movie_api.py
       - name: Test chronological episode balancing
-        run: python -m unittest tests.test_balanced_episodes
+        run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Check patch whitespace
         run: git diff --check
