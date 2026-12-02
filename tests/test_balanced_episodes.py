@@ -50,5 +50,39 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertEqual([item["part"] for item in items], [1, 2, 3])
 
 
+    def test_narrative_order_is_not_sorted_by_source_timestamp(self):
+        items = [
+            {"narration": "hook", "source_start": 900},
+            {"narration": "beginning", "source_start": 30},
+            {"narration": "middle", "source_start": 240},
+        ]
+        original_order = [item["narration"] for item in items]
+
+        assign_balanced_parts(items)
+
+        self.assertEqual([item["narration"] for item in items], original_order)
+        self.assertEqual([item["source_start"] for item in items], [900, 30, 240])
+
+    def test_recap_planner_keeps_story_order_and_footage_director_can_reuse_evidence(self):
+        source_text = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source_text)
+        planner = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "plan_recap"
+        )
+        director = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "align_scenes_to_visual_timeline"
+        )
+        planner_source = ast.get_source_segment(source_text, planner)
+        director_source = ast.get_source_segment(source_text, director)
+
+        self.assertIn("NARRATIVE ORDER IS IMPORTANT", planner_source)
+        self.assertNotIn('valid.sort(key=lambda x:x["source_start"])', planner_source)
+        self.assertIn("Do not reorder scenes", director_source)
+        self.assertIn("Reuse a visual entry only when", director_source)
+        self.assertNotIn("used=set();previous=-1.0", director_source)
+
+
 if __name__ == "__main__":
     unittest.main()
