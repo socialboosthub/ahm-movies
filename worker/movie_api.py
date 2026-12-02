@@ -293,12 +293,12 @@ async def plan_recap(rows,duration,settings,visual_timeline=None):
  evidence=[]
  for i,chunk in enumerate(chunks):
   section_schema={"type":"object","properties":{"summary":{"type":"string"},"events":{"type":"array","items":{"type":"object","properties":{"timestamp":{"type":"number"},"event":{"type":"string"},"characters":{"type":"array","items":{"type":"string"}}},"required":["timestamp","event","characters"],"additionalProperties":False}}},"required":["summary","events"],"additionalProperties":False}
-  data=await ask(f"Summarize chronological section {i+1}/{len(chunks)} of this {duration/60:.1f}-minute movie. Preserve names, causes, motives, reveals and ending clues. Do not invent. Keep the summary under 130 words and return up to 7 important timestamped events with character names. Use simple, concrete sentences and preserve the order of events.\n{chunk}",schema_name="movie_section",schema=section_schema,max_completion_tokens=1100)
+  data=await ask(f"Summarize chronological section {i+1}/{len(chunks)} of this {duration/60:.1f}-minute movie. Preserve names, causes, motives, reveals and ending clues. Do not invent. Keep the summary under 220 words and return up to 12 important timestamped events with character names. Capture introductions, relationships, decisions, causes, consequences, reversals, reveals and scene-to-scene transitions. Do not skip quiet but plot-important conversations. Use concrete sentences and preserve exact chronological order.\n{chunk}",schema_name="movie_section",schema=section_schema,max_completion_tokens=1100)
   # Keep the final synthesis request compact even for feature-length movies.
   compact_events=[]
-  for event in data.get("events",[])[:7]:
-   compact_events.append({"timestamp":event.get("timestamp"),"event":str(event.get("event",""))[:240],"characters":event.get("characters",[])[:5]})
-  evidence.append({"summary":str(data.get("summary",""))[:700],"events":compact_events})
+  for event in data.get("events",[])[:12]:
+   compact_events.append({"timestamp":event.get("timestamp"),"event":str(event.get("event",""))[:360],"characters":event.get("characters",[])[:6]})
+  evidence.append({"summary":str(data.get("summary",""))[:1100],"events":compact_events})
  ending_rows=rows[-max(10,min(16,len(rows))):]
  ending_text="\n".join(f"[{x['start']:.1f}-{x['end']:.1f}] {x['text']}" for x in ending_rows)
  prompt=f"""Create a faithful, detailed, cinematic movie recap of the WHOLE movie through its actual ending. Make it understandable for viewers who have never seen the film. Use a compelling curiosity hook, clear chronological story, simple natural English, emotional stakes, and cause-and-effect transitions. Do not create a rushed synopsis, event list, academic summary, review, or vague teaser.
