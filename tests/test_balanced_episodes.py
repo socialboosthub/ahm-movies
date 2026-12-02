@@ -102,6 +102,8 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertIn("expanded_total>total_words+60", planner_source)
         self.assertIn("visual_timeline=visual_timeline[:360]", source_text)
         self.assertIn("visual_diagnostics=visual_counts", source_text)
+        self.assertIn("Style: Default,DejaVu Sans,28", source_text)
+        self.assertIn("while i<len(words) and len(group)<5:", source_text)
         self.assertIn("seen_times=set()", verifier_source)
 
 
