@@ -30,6 +30,66 @@ def load_job(job_id,refresh=False):
   job=json.loads(obj["Body"].read().decode("utf-8"))
   with LOCK:JOBS[job_id]=job
   return job
+
+@app.get("/diagnostics/{job_id}/contact-sheet")
+def create_contact_sheet(job_id:str,x_ahm_worker_token:str|None=Header(default=None)):
+ auth(x_ahm_worker_token)
+ if not re.fullmatch(r"[a-fA-F0-9]{32}",job_id):
+  raise HTTPException(400,"Invalid diagnostic job ID.")
+ job=load_job(job_id,refresh=True)
+ if not job:raise HTTPException(404,"Job not found.")
+ payload=job.get("payload") or {}
+ segment_keys=payload.get("segment_keys") or []
+ object_key=payload.get("object_key")
+ if segment_keys:
+  if not isinstance(segment_keys,list) or not 2<=len(segment_keys)<=24 or any(not isinstance(k,str) or not k.startswith("incoming/") or ".." in k for k in segment_keys):
+   raise HTTPException(409,"Stored movie section keys are invalid.")
+ elif not isinstance(object_key,str) or not object_key.startswith("incoming/") or ".." in object_key:
+  raise HTTPException(409,"This job does not contain a valid original movie key.")
+ tmp=Path(tempfile.mkdtemp(prefix="ahm-diagnostic-"))
+ try:
+  client=store()
+  movie=tmp/"source.mp4"
+  if segment_keys:
+   segment_paths=[]
+   for index,key in enumerate(segment_keys):
+    path=tmp/f"section_{index:03}.mp4"
+    client.download_file(os.environ["R2_BUCKET"],key,str(path))
+    segment_paths.append(path)
+   concat=tmp/"sections.txt"
+   concat.write_text("\\n".join("file '"+str(p)+"'" for p in segment_paths)+"\\n",encoding="utf-8")
+   try:
+    run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-c","copy","-movflags","+faststart",str(movie)])
+   except Exception:
+    movie.unlink(missing_ok=True)
+    run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-c:v","libx264","-preset","ultrafast","-crf","25","-c:a","aac",str(movie)])
+  else:
+   client.download_file(os.environ["R2_BUCKET"],object_key,str(movie))
+  probe=json.loads(run(["ffprobe","-v","error","-show_entries","format=duration","-of","json",str(movie)]))
+  duration=float(probe["format"]["duration"])
+  if not 60<=duration<=14400:raise HTTPException(422,"Original movie duration is outside the supported 1–240 minute range.")
+  frame_count=48
+  interval=duration/frame_count
+  frames=tmp/"frame_%03d.jpg"
+  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.6f},scale=320:-1","-frames:v",str(frame_count),"-q:v","5",str(frames)])
+  extracted=sorted(tmp.glob("frame_*.jpg"))
+  if len(extracted)<12:raise RuntimeError(f"Only {len(extracted)} diagnostic frames could be extracted.")
+  sheet=tmp/"contact_sheet.jpg"
+  run(["ffmpeg","-y","-framerate","1","-i",str(frames),"-vf","tile=6x8:padding=8:margin=8:color=black","-frames:v","1","-q:v","4",str(sheet)])
+  key=f"diagnostics/{job_id}/full-movie-contact-sheet.jpg"
+  client.upload_file(str(sheet),os.environ["R2_BUCKET"],key,ExtraArgs={"ContentType":"image/jpeg"})
+  url=client.generate_presigned_url("get_object",Params={"Bucket":os.environ["R2_BUCKET"],"Key":key,"ResponseContentType":"image/jpeg"},ExpiresIn=3600)
+  samples=[{"index":i,"timestamp_seconds":round(i*interval,1)} for i in range(len(extracted))]
+  print("AHM_DIAGNOSTIC_CONTACT_SHEET_READY",job_id,"duration",round(duration,1),"frames",len(extracted),"key",key,flush=True)
+  return {"ok":True,"job_id":job_id,"duration_seconds":round(duration,1),"frames_sampled":len(extracted),"frame_interval_seconds":round(interval,2),"samples":samples,"contact_sheet_key":key,"download_url":url,"expires_in_seconds":3600}
+ except HTTPException:
+  raise
+ except Exception as exc:
+  print("AHM_DIAGNOSTIC_CONTACT_SHEET_FAILED",job_id,type(exc).__name__,str(exc)[:800],flush=True)
+  raise HTTPException(500,f"Could not inspect stored movie footage: {type(exc).__name__}: {str(exc)[:400]}")
+ finally:
+  shutil.rmtree(tmp,ignore_errors=True)
+
  except Exception as exc:
   print("JOB_STATE_LOAD_FAILED",job_id,type(exc).__name__,str(exc)[:500],flush=True)
   raise RuntimeError(f"Could not load job state from R2: {type(exc).__name__}: {str(exc)[:300]}") from exc
