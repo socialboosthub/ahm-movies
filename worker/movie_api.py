@@ -221,7 +221,60 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
  if last_error:raise last_error
  raise RuntimeError("Groq is temporarily unavailable after structured-output retries.")
 
-async def plan_recap(rows,duration,settings):
+async def build_visual_timeline(movie,duration):
+ # Build visual evidence across the WHOLE film before writing narration.
+ # A capped, evenly spaced sample keeps multimodal requests bounded on long movies.
+ key=os.getenv("GROQ_API_KEY","")
+ if not key:
+  print("AHM_VISUAL_TIMELINE_SKIPPED","missing GROQ_API_KEY",flush=True)
+  return []
+ directory=Path(tempfile.mkdtemp(prefix="ahm-visual-index-"))
+ interval=max(30.0,float(duration)/120.0)
+ pattern=directory/"frame_%04d.jpg"
+ try:
+  run(["ffmpeg","-y","-i",str(movie),"-vf",f"fps=1/{interval:.4f},scale=384:-1","-frames:v","120","-q:v","7",str(pattern)])
+  frames=sorted(directory.glob("frame_*.jpg"))
+  if not frames:
+   print("AHM_VISUAL_TIMELINE_EMPTY",flush=True)
+   return []
+  import base64
+  timeline=[]
+  model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
+  for offset in range(0,len(frames),6):
+   batch=frames[offset:offset+6]
+   content=[{"type":"text","text":"Describe the visible movie events in each numbered frame. Return JSON only as {\"frames\":[{\"index\":0,\"description\":\"specific visible people, actions, objects and setting; do not infer unseen events\"}]}. Include one entry for every image, using its image index. Be concise and distinguish what is actually visible. These images are in chronological order."}]
+   for j,path in enumerate(batch):
+    content.append({"type":"text","text":f"FRAME {j} | approximate movie timestamp {((offset+j)*interval):.1f} seconds"})
+    content.append({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+base64.b64encode(path.read_bytes()).decode("ascii")}})
+   payload={"model":model,"temperature":0,"max_completion_tokens":900,"messages":[{"role":"user","content":content}]}
+   try:
+    async with httpx.AsyncClient(timeout=90) as client:
+     response=await client.post(os.getenv("LLM_BASE_URL","https://api.groq.com/openai/v1").rstrip("/")+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json=payload)
+    response.raise_for_status()
+    raw=response.json()["choices"][0]["message"]["content"]
+    match=re.search(r"\{.*\}",raw,re.S)
+    data=json.loads(match.group(0) if match else raw)
+    for item in data.get("frames",[]):
+     try:index=int(item.get("index",0))
+     except (TypeError,ValueError):continue
+     if 0<=index<len(batch):
+      description=str(item.get("description","")).strip()
+      if description:
+       timeline.append({"timestamp":round((offset+index)*interval,1),"visual":description[:240]})
+   except Exception as exc:
+    print("AHM_VISUAL_TIMELINE_BATCH_FAILED",offset,type(exc).__name__,str(exc)[:220],flush=True)
+   await asyncio.sleep(1.2)
+  timeline.sort(key=lambda item:item["timestamp"])
+  print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),flush=True)
+  return timeline
+ except Exception as exc:
+  print("AHM_VISUAL_TIMELINE_FAILED",type(exc).__name__,str(exc)[:300],flush=True)
+  return []
+ finally:
+  import shutil
+  shutil.rmtree(directory,ignore_errors=True)
+
+async def plan_recap(rows,duration,settings,visual_timeline=None):
  chunks=[];buf=[];size=0
  for row in rows:
   line=f"[{row['start']:.1f}-{row['end']:.1f}] {row['text']}"
@@ -244,7 +297,7 @@ Explain important characters when introduced: who they are, relationships, what 
 Create as many narration scenes as the story naturally needs. No minimum scene count, no forced word count, and no unnecessary repair requests. Use concise but complete natural sentences, preserve important cause-and-effect, and keep each episode under the 3-minute voice limit. Do not invent events or timestamps. Part 1: real-event hook, setup, characters, conflict, stakes, meaningful cliffhanger. Part 2: direct continuation, discoveries, motives, complications, twists, turning-point cliffhanger. Part 3: direct continuation, climax, resolution, consequences, actual ending. Never omit or rush the ending.
 All source timestamps must be grounded in transcript evidence, within 0..{duration:.1f}, chronological, and clip windows 8-18 seconds. Every selected clip should directly illustrate its narration. Do not reuse timestamps or select unrelated footage. If unsure, state only supported facts.
 Return exactly this JSON shape: {{"title":"Movie title","segments":[{{"part":1,"narration":"2-3 clear sentences, about 26-34 words","source_start":10,"source_end":24,"visual":"specific visible action","event":"short plot event"}}]}}. Keep visual/event fields concise but specific. Assign scenes to three chronological episodes with roughly equal story coverage; scene counts may vary naturally.
-Language: {settings.get('language','English')}. Evidence: {json.dumps(evidence,ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
+Language: {settings.get('language','English')}. Transcript evidence: {json.dumps(evidence,ensure_ascii=False)}. VISUAL TIMELINE FROM THE ENTIRE MOVIE (timestamps and descriptions are sampled from original frames; use these to select footage that visibly supports each narration, and never describe an action absent from the visual evidence): {json.dumps((visual_timeline or [])[:120],ensure_ascii=False)}. FINAL MOVIE EVIDENCE (must guide the ending): {ending_text}"""
  recap_schema={"type":"object","properties":{"title":{"type":"string"},"segments":{"type":"array","items":{"type":"object","properties":{"part":{"type":"integer","enum":[1,2,3]},"narration":{"type":"string"},"source_start":{"type":"number"},"source_end":{"type":"number"},"visual":{"type":"string"},"event":{"type":"string"}},"required":["part","narration","source_start","source_end","visual","event"],"additionalProperties":False}}},"required":["title","segments"],"additionalProperties":False}
  def collect_valid(items):
   accepted=[]
@@ -517,7 +570,9 @@ async def process(job_id,payload):
   transcript,detected=await transcribe_movie(audio,duration,job_id)
   if len(transcript)<5:raise RuntimeError("Not enough dialogue was detected to analyse the movie.")
   update(job_id,stage="Analysing characters, twists and the ending",progress=36,transcript_segments=len(transcript),detected_language=detected)
-  recap=await plan_recap(transcript,duration,settings)
+  update(job_id,stage="Building visual story timeline from the whole movie",progress=37)
+  visual_timeline=await build_visual_timeline(movie,duration)
+  recap=await plan_recap(transcript,duration,settings,visual_timeline)
   update(job_id,stage="Checking narration against original movie frames",progress=42)
   # Verify every chosen shot against sampled frames near its timestamp. Model errors safely fall back.
   total_visual_scenes=len(recap["segments"])
