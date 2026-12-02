@@ -88,6 +88,13 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertIn("Reuse a visual entry only when", director_source)
         self.assertIn('scene["source_start"]=start', director_source)
         self.assertNotIn("used=set();previous=-1.0", director_source)
+        verifier = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "visually_match_scene"
+        )
+        verifier_source = ast.get_source_segment(source_text, verifier)
+        self.assertIn("offsets=[-24,-12,-6,0,6,12,24]", verifier_source)
+        self.assertIn("seen_times=set()", verifier_source)
 
 
 if __name__ == "__main__":
