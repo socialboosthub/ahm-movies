@@ -78,9 +78,14 @@ class BalancedEpisodeTests(unittest.TestCase):
         director_source = ast.get_source_segment(source_text, director)
 
         self.assertIn("NARRATIVE ORDER IS IMPORTANT", planner_source)
+        self.assertIn("You are the STORY WRITER", planner_source)
         self.assertNotIn('valid.sort(key=lambda x:x["source_start"])', planner_source)
+        schema_source = planner_source.split("recap_schema=", 1)[1].split(" def collect_valid", 1)[0]
+        self.assertIn('"story_anchor"', schema_source)
+        self.assertNotIn('"source_start"', schema_source)
         self.assertIn("Do not reorder scenes", director_source)
         self.assertIn("Reuse a visual entry only when", director_source)
+        self.assertIn('scene["source_start"]=start', director_source)
         self.assertNotIn("used=set();previous=-1.0", director_source)
 
 
