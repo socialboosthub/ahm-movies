@@ -394,8 +394,9 @@ async def align_scenes_to_visual_timeline(scenes,visual_timeline,duration):
    if vi<0 or vi>=len(visual_evidence) or vi in used:continue
    item=visual_evidence[vi];start=float(item["timestamp"])
    if start<0 or start+8>duration or start<=previous:continue
-   # Avoid a wildly distant match unless the visual evidence explicitly gives
-   # the scene's actual event; the whole-film match is allowed to move anywhere.
+   # Preserve the transcript-grounded timestamp so the later frame check can
+   # safely roll back a weak global description match instead of keeping it.
+   scene.setdefault("planned_source_start",float(scene.get("source_start",0)))
    scene["source_start"]=start
    scene["source_end"]=min(duration,start+18)
    scene["visual"]=item["description"]
@@ -441,7 +442,10 @@ async def visually_match_scene(movie,scene,duration):
   decision=json.loads(match.group(0) if match else raw)
   index=int(decision.get("best",-1))
   if index<0 or index>=len(candidates):
-   print("AHM_VISUAL_MATCH_NO_CONFIDENT_FRAME",scene.get("source_start"),str(decision.get("reason",""))[:180],flush=True)
+   fallback=float(scene.get("planned_source_start",base))
+   scene["source_start"]=fallback
+   scene["source_end"]=min(duration,fallback+18)
+   print("AHM_VISUAL_MATCH_NO_CONFIDENT_FRAME_ROLLBACK",base,"to",fallback,str(decision.get("reason",""))[:180],flush=True)
    return scene
   chosen=candidates[index][0]
   scene["source_start"]=chosen
@@ -449,7 +453,10 @@ async def visually_match_scene(movie,scene,duration):
   scene["visual_check"]=str(decision.get("reason",""))[:200]
   print("AHM_VISUAL_MATCH",chosen,scene.get("visual_check",""),flush=True)
  except Exception as exc:
-  print("AHM_VISUAL_MATCH_FALLBACK",type(exc).__name__,str(exc)[:300],flush=True)
+  fallback=float(scene.get("planned_source_start",base))
+  scene["source_start"]=fallback
+  scene["source_end"]=min(duration,fallback+18)
+  print("AHM_VISUAL_MATCH_FALLBACK_ROLLBACK",base,"to",fallback,type(exc).__name__,str(exc)[:300],flush=True)
  return scene
 
 def stamp(t):
