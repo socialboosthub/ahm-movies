@@ -1,4 +1,4 @@
-name: Inspect AHM Movies staging worker logs
+name: Inspect AHM Movies recap processing progress
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
           python -m pip install --upgrade modal
-      - name: Fetch primary worker logs and saved job state
+      - name: Fetch current recap status and worker logs
         run: |
           python - <<'PY'
           import modal
@@ -36,7 +36,7 @@ jobs:
               print("PRIMARY_CALL_RESULT=" + repr(call.get(timeout=0)), flush=True)
           except Exception as exc:
               print("PRIMARY_CALL_PENDING=" + repr(exc), flush=True)
-          for entry in call.logs.tail(entries=100):
+          for entry in call.logs.tail(entries=120):
               print("PRIMARY_WORKER_LOG=" + entry.message, flush=True)
           review = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           job = review.remote("188272e2ac2a43e18955df37f228f182")
