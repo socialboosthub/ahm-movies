@@ -7,7 +7,12 @@ on:
         description: Completed full-movie job ID
         required: true
         type: string
-        default: e78070c6a49c4a1bb7918f5a7606a51f
+        default: 1fcff3590e4542669d630def0442f04e
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-story-evidence.yml"
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || '1fcff3590e4542669d630def0442f04e' }}
     steps:
       - uses: actions/checkout@v4
         with:
