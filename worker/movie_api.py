@@ -151,75 +151,67 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
  key=os.getenv("GROQ_API_KEY")
  if not key:raise RuntimeError("GROQ_API_KEY is missing from the worker environment.")
  url=os.getenv("LLM_BASE_URL","https://api.groq.com/openai/v1").rstrip("/")+"/chat/completions"
- primary=os.getenv("LLM_MODEL","openai/gpt-oss-20b").strip()
- if not schema:raise RuntimeError("A strict JSON schema is required for recap generation.")
- # GPT-OSS is the primary model. If Groq returns its opaque JSON validation
- # failure, retry the same request once with Groq's other documented strict
- # structured-output family rather than failing the entire movie job.
- models=[primary]
- fallback=os.getenv("LLM_FALLBACK_MODEL","qwen/qwen3.8-27b").strip()
- if fallback and fallback not in models:models.append(fallback)
+ primary=os.getenv("LLM_MODEL","openai/gpt-oss-20b").strip() or "openai/gpt-oss-20b"
+ fallback=os.getenv("LLM_FALLBACK_MODEL","qwen/qwen3.8-27b").strip() or "qwen/qwen3.8-27b"
+ if not isinstance(schema,dict) or not schema:raise RuntimeError("A strict JSON schema is required for recap generation.")
+ models=[]
+ for candidate in (primary,fallback):
+  if candidate and candidate not in models:models.append(candidate)
  last_error=None
+ schema_instruction=" Follow this JSON schema exactly and return one JSON object only: "+json.dumps(schema,separators=(",",":"),ensure_ascii=False)
  async with httpx.AsyncClient(timeout=300) as client:
-  for model_index,model in enumerate(models):
-   # Recap responses can be long. Start at the requested budget but allow a
-   # token-truncation 400 to retry the SAME model with a larger budget.
-   token_budget=max(512,min(8192,int(max_completion_tokens)))
-   for attempt in range(4):
-    payload={"model":model,"temperature":0.2,"max_completion_tokens":token_budget,"response_format":{"type":"json_schema","json_schema":{"name":schema_name,"strict":True,"schema":schema}},"reasoning_format":"hidden","messages":[{"role":"system","content":system+" Follow the supplied JSON schema exactly. Return complete valid JSON; do not add commentary."},{"role":"user","content":prompt}]}
-    if model.startswith("openai/gpt-oss-") or model.startswith("openai/gpt-oss/"):
-     payload["reasoning_effort"]=os.getenv("LLM_REASONING_EFFORT","medium")
-    elif model.startswith("qwen/"):
-     payload["reasoning_effort"]=os.getenv("LLM_FALLBACK_REASONING_EFFORT","none")
-    try:
-     r=await client.post(url,headers={"Authorization":f"Bearer {key}"},json=payload)
-     if r.status_code == 400:
-      detail=r.text[:1600]
-      print("GROQ_STRUCTURED_OUTPUT_BAD_REQUEST",model,schema_name,"attempt",attempt+1,"token_budget",token_budget,detail,flush=True)
-      last_error=RuntimeError(f"Groq rejected structured recap generation with {model} (HTTP 400): {detail}")
-      # If Groq explicitly reports truncation due to the completion cap, retry
-      # same model with a larger cap before switching models. Avoid retrying
-      # other schema/parameter errors, which are not fixed by more tokens.
-      lower=detail.lower()
-      if ("max_completion_tokens" in lower or "completion tokens" in lower or "output was truncated" in lower) and token_budget<8192:
-       token_budget=min(8192,token_budget*2)
-       continue
-      break
-     if r.status_code in (429,500,502,503,504) and attempt<7:
-      retry=r.headers.get("retry-after")
-      reset=r.headers.get("x-ratelimit-reset")
-      try:
-       delay=max(1,min(180,float(retry))) if retry else min(120,10*(2**attempt))
-      except (ValueError,TypeError):
-       delay=min(120,10*(2**attempt))
-      # Groq may report a rate-limit reset window; wait at least that long
-      # when the value is a duration, while capping to avoid a stuck job.
-      if r.status_code==429 and reset:
-       try: delay=max(delay,min(180,float(reset)))
-       except (ValueError,TypeError): pass
-      print("GROQ_RATE_LIMIT_RETRY",model,schema_name,"attempt",attempt+1,"wait_seconds",int(delay),flush=True)
-      await asyncio.sleep(delay)
-      continue
-     if r.status_code==429:
-      detail=r.text[:1000]
-      last_error=RuntimeError(f"Groq rate limit persisted after retries for {model} ({schema_name}): {detail}")
-      print("GROQ_RATE_LIMIT_EXHAUSTED",model,schema_name,detail,flush=True)
-      break
-     r.raise_for_status()
-     message=r.json()["choices"][0]["message"]
-     raw=(message.get("content") or "").strip()
-     if not raw:raise RuntimeError(f"Groq returned an empty structured recap from {model}.")
-     parsed=json.loads(raw)
-     if not isinstance(parsed,dict):raise ValueError("Groq structured response was not a JSON object.")
-     print("GROQ_STRUCTURED_OUTPUT_SUCCESS",model,schema_name,flush=True)
-     return parsed
-    except httpx.RequestError as exc:
-     if attempt>=3:
+  for model in models:
+   # Some Groq model deployments reject strict json_schema with an opaque
+   # json_validate_failed response. Retry that same model in JSON-object mode,
+   # then use the configured fallback model if necessary. Validate locally.
+   for output_mode in ("json_schema","json_object"):
+    token_budget=max(512,min(8192,int(max_completion_tokens)))
+    for attempt in range(4):
+     response_format=({"type":"json_schema","json_schema":{"name":schema_name,"strict":True,"schema":schema}} if output_mode=="json_schema" else {"type":"json_object"})
+     payload={"model":model,"temperature":0.2,"max_completion_tokens":token_budget,"response_format":response_format,"messages":[{"role":"system","content":system+schema_instruction+" Do not add markdown fences or commentary."},{"role":"user","content":prompt}]}
+     if model.startswith("openai/gpt-oss-") or model.startswith("openai/gpt-oss/"):
+      payload["reasoning_effort"]=os.getenv("LLM_REASONING_EFFORT","medium")
+      payload["reasoning_format"]="hidden"
+     elif model.startswith("qwen/"):
+      payload["reasoning_effort"]=os.getenv("LLM_FALLBACK_REASONING_EFFORT","none")
+     try:
+      r=await client.post(url,headers={"Authorization":f"Bearer {key}"},json=payload)
+      if r.status_code==400:
+       detail=r.text[:1600]
+       print("GROQ_STRUCTURED_OUTPUT_BAD_REQUEST",model,schema_name,output_mode,"attempt",attempt+1,detail,flush=True)
+       last_error=RuntimeError(f"Groq rejected recap generation with {model} ({output_mode}, HTTP 400): {detail}")
+       lower=detail.lower()
+       if output_mode=="json_schema" and ("json_validate_failed" in lower or "failed to validate json" in lower or "json_schema" in lower):
+        break
+       if ("max_completion_tokens" in lower or "completion tokens" in lower or "output was truncated" in lower) and token_budget<8192:
+        token_budget=min(8192,token_budget*2)
+        continue
+       break
+      if r.status_code in (429,500,502,503,504):
+       if attempt<3:
+        retry=r.headers.get("retry-after")
+        try:delay=max(1,min(120,float(retry))) if retry else min(60,5*(2**attempt))
+        except (ValueError,TypeError):delay=min(60,5*(2**attempt))
+        print("GROQ_RECAP_RETRY",model,schema_name,"status",r.status_code,"wait",int(delay),flush=True)
+        await asyncio.sleep(delay)
+        continue
+       last_error=RuntimeError(f"Groq temporary failure for {model} ({schema_name}): {r.text[:1000]}")
+       break
+      r.raise_for_status()
+      message=r.json()["choices"][0]["message"]
+      raw=(message.get("content") or "").strip()
+      if not raw:raise ValueError(f"Groq returned empty JSON from {model} ({output_mode}).")
+      parsed=json.loads(raw)
+      if not isinstance(parsed,dict):raise ValueError("Groq structured response was not a JSON object.")
+      print("GROQ_STRUCTURED_OUTPUT_SUCCESS",model,schema_name,output_mode,flush=True)
+      return parsed
+     except (httpx.RequestError,httpx.HTTPStatusError,ValueError,KeyError,IndexError) as exc:
       last_error=exc
+      print("GROQ_RECAP_ATTEMPT_FAILED",model,schema_name,output_mode,type(exc).__name__,str(exc)[:500],flush=True)
       break
-     await asyncio.sleep(min(30,2**attempt*2))
-   if model_index+1<len(models):
-    print("GROQ_SWITCHING_STRUCTURED_OUTPUT_MODEL",model,"to",models[model_index+1],schema_name,flush=True)
+    if output_mode=="json_schema" and last_error:
+     print("GROQ_RECAP_SWITCHING_TO_JSON_OBJECT",model,schema_name,flush=True)
+   print("GROQ_SWITCHING_RECAP_MODEL",model,schema_name,flush=True)
  if last_error:raise last_error
  raise RuntimeError("Groq is temporarily unavailable after structured-output retries.")
 
