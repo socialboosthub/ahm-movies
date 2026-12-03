@@ -1,7 +1,7 @@
 # Poll latest staging recap state.
 # Refresh staging status and expose the saved worker error.
 # Re-export the staging job snapshot when this workflow is updated.
-# Refresh check for existing source job 4089fa630a614deabf49839079f74b97.
+# Refresh check for existing source job 65481f8196e440df8b7bf1b5d3451d7d.
 name: Export AHM Movies story evidence
 
 on:
@@ -11,7 +11,7 @@ on:
         description: Completed full-movie job ID
         required: true
         type: string
-        default: 4089fa630a614deabf49839079f74b97
+        default: 65481f8196e440df8b7bf1b5d3451d7d
   push:
     branches:
       - main
@@ -28,7 +28,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id || '4089fa630a614deabf49839079f74b97' }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || '65481f8196e440df8b7bf1b5d3451d7d' }}
     steps:
       - uses: actions/checkout@v4
         with:
