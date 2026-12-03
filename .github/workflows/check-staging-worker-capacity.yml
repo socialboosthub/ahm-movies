@@ -32,18 +32,24 @@ jobs:
           python - <<'PY'
           import modal
           call = modal.FunctionCall.from_id("fc-01M8YCTFX09ABRFJFVA2J5B721")
-          for entry in call.logs.tail(entries=180):
-              print("PRIMARY_WORKER_LOG=" + entry.message, flush=True)
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          job = fn.remote("2b37a2cb07914330b70f74ad195eae11")
-          print("PRIMARY_RECAP_STATE=" + repr({
-              "status": job.get("status"),
-              "stage": job.get("stage"),
-              "progress": job.get("progress"),
-              "error": job.get("error"),
-              "diagnostics": job.get("visual_diagnostics"),
-              "episodes": job.get("episodes"),
-              "scene_count": len((job.get("recap_script") or {}).get("segments", [])),
-              "timeline_count": len(job.get("visual_timeline") or []),
-          }), flush=True)
+          worker = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
+          for attempt in range(6):
+              job = fn.remote("2b37a2cb07914330b70f74ad195eae11")
+              print("NEW_RECAP_CHECK=" + repr({
+                  "attempt": attempt + 1,
+                  "status": job.get("status"),
+                  "stage": job.get("stage"),
+                  "progress": job.get("progress"),
+                  "error": job.get("error"),
+                  "scene_count": len((job.get("recap_script") or {}).get("segments", [])),
+                  "timeline_count": len(job.get("visual_timeline") or []),
+                  "episodes": job.get("episodes"),
+              }), flush=True)
+              print("WORKER_CAPACITY=" + repr(worker.get_current_stats()), flush=True)
+              for entry in call.logs.tail(entries=80):
+                  print("NEW_WORKER_LOG=" + entry.message, flush=True)
+              if job.get("status") in ("completed", "complete", "failed", "error"):
+                  break
+              time.sleep(20)
           PY
