@@ -56,7 +56,7 @@ worker_secrets = [modal.Secret.from_name("ahm-movies-secrets")]
     cpu=1,
     memory=4096,
     timeout=86400,
-    max_containers=2,
+    max_containers=4,
 )
 def process_movie(job_id: str, payload: dict):
     """Run one movie recap independently of the web API container."""
