@@ -82,6 +82,36 @@ def create_movie_contact_sheet(job_id: str):
 
 
 @app.function(
+    image=worker_image,
+    secrets=worker_secrets,
+    cpu=1,
+    memory=1024,
+    timeout=300,
+)
+def get_movie_contact_sheet_url(job_id: str):
+    """Return a short-lived read URL for an already generated diagnostic image."""
+    import json
+    import os
+    from movie_api import store
+
+    client = store()
+    bucket = os.environ["R2_BUCKET"]
+    state_obj = client.get_object(
+        Bucket=bucket,
+        Key=f"diagnostics/{job_id}/status.json",
+    )
+    state = json.loads(state_obj["Body"].read().decode("utf-8"))
+    if state.get("status") != "completed" or not state.get("contact_sheet_key"):
+        return {"ok": False, "status": state.get("status", "missing"), "job_id": job_id}
+    url = client.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": bucket, "Key": state["contact_sheet_key"], "ResponseContentType": "image/jpeg"},
+        ExpiresIn=1800,
+    )
+    return {"ok": True, "job_id": job_id, "duration_seconds": state.get("duration_seconds"), "frames_sampled": state.get("frames_sampled"), "download_url": url, "expires_in_seconds": 1800}
+
+
+@app.function(
     image=api_image,
     secrets=worker_secrets,
     cpu=1,
