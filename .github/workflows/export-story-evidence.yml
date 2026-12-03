@@ -46,6 +46,82 @@ jobs:
         run: |
           python -m pip install --upgrade modal
           python - <<'PY'
+          import json, os, subprocess, modal
+          job_id = os.environ["MOVIE_JOB_ID"]
+          def run_cli(args):
+              print("\\nCOMMAND:", " ".join(args), flush=True)
+              p = subprocess.run(args, text=True, capture_output=True)
+              print(p.stdout[-18000:], flush=True)
+              if p.stderr:
+                  print("STDERR", p.stderr[-6000:], flush=True)
+              print("EXIT_CODE", p.returncode, flush=True)
+          run_cli(["modal", "app", "info", "ahm-movies-worker-staging", "--json"])
+          run_cli(["modal", "app", "stats", "ahm-movies-worker-staging", "--since", "2h", "--json"])
+          run_cli(["modal", "container", "list", "--json"])
+          run_cli(["modal", "app", "logs", "ahm-movies-worker-staging", "--tail", "300", "--timestamps", "--show-function-id", "--show-function-call-id", "--show-container-id"])
+          proc = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
+          print("PROCESS_FUNCTION_STATS", proc.get_current_stats(), flush=True)
+          call = modal.FunctionCall.from_id("fc-01M8Y45JT1V7TJQJC2TT6P8K7W")
+          try:
+              print("CURRENT_CALL_RESULT", json.dumps(call.get(timeout=0), default=str), flush=True)
+          except Exception as exc:
+              print("CURRENT_CALL_PENDING", type(exc).__name__, str(exc)[:500], flush=True)
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          result = fn.remote(job_id)
+          print("STAGING_RECAP_STATUS", result.get("status"), "STAGE", result.get("stage"), "ERROR", result.get("error"), flush=True)
+          print("SCENES", len((result.get("recap_script") or {}).get("segments") or []), "TIMELINE", len(result.get("visual_timeline") or []), flush=True)
+          os.makedirs("story-evidence", exist_ok=True)
+          with open("story-evidence/story-review.json", "w", encoding="utf-8") as f:
+              json.dump(result, f, ensure_ascii=False, indent=2)
+          print("STORY_EVIDENCE_EXPORTED", job_id, "status", result.get("status"), flush=True)
+          st staging recap state.
+# Refresh staging status and expose the saved worker error.
+# Re-export the staging job snapshot when this workflow is updated.
+# Poll current staging recap state for existing source job 0980c4a555374989a0785d494be55c83.
+name: Export AHM Movies story evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Completed full-movie job ID
+        required: true
+        type: string
+        default: 0980c4a555374989a0785d494be55c83
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-story-evidence.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export-story-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || '0980c4a555374989a0785d494be55c83' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/intelligent-movie-director
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate
+        shell: bash
+        run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+          [[ "$MOVIE_JOB_ID" =~ ^[a-f0-9]{32}$ ]]
+      - name: Export saved story and timeline from staging
+        run: |
+          python -m pip install --upgrade modal
+          python - <<'PY'
           import json, os, time, modal
           job_id = os.environ["MOVIE_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
