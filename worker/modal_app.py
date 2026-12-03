@@ -11,6 +11,8 @@ on the lifetime of an HTTP response or FastAPI BackgroundTasks.
 from pathlib import Path
 import asyncio
 import traceback
+import time
+import uuid
 import modal
 
 WORKER_DIR = Path(__file__).resolve().parent
@@ -208,3 +210,41 @@ def fastapi_app():
         await api_holder["app"](scope, receive, send)
 
     return dispatch
+
+
+@app.function(
+    image=worker_image,
+    secrets=worker_secrets,
+    cpu=1,
+    memory=2048,
+    timeout=300,
+)
+def start_fresh_staging_recap(source_job_id: str):
+    """Create a NEW staging job from an existing upload without altering its original job."""
+    from movie_api import load_job, save_job
+    source = load_job(source_job_id, refresh=True)
+    if not source:
+        raise RuntimeError("Source movie job was not found in R2.")
+    payload = source.get("payload")
+    if not isinstance(payload, dict) or not (payload.get("object_key") or payload.get("segment_keys")):
+        raise RuntimeError("Source job does not contain reusable original upload keys.")
+    new_job_id = uuid.uuid4().hex
+    fresh = {
+        "id": new_job_id,
+        "status": "queued",
+        "stage": "Fresh staging recap queued from existing original upload",
+        "progress": 0,
+        "created_at": time.time(),
+        "payload": payload,
+        "source_job_id": source_job_id,
+    }
+    save_job(new_job_id, fresh)
+    call = process_movie.spawn(new_job_id, payload)
+    return {
+        "ok": True,
+        "source_job_id": source_job_id,
+        "new_job_id": new_job_id,
+        "modal_call_id": getattr(call, "object_id", None),
+        "status": "queued",
+        "staging_only": True,
+    }
