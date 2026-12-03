@@ -31,14 +31,13 @@ jobs:
         run: |
           python - <<'PY'
           import modal, time
-          for stale_id in ["fc-01M8Y45JT1V7TJQJC2TT6P8K7W", "fc-01M8YABHAMCY2Z6E85X0S1N0Y8", "fc-01M8Y2ADGQ1SH6AGTTCM91J9RG", "fc-01M8Y3HC8N7GXT49YYC4GZVBBR", "fc-01M8Y45JT1V7TJQJC2TT6P8K7W"]:
+          for stale_id in ["fc-01M8Y45JT1V7TJQJC2TT6P8K7W", "fc-01M8YABHAMCY2Z6E85X0S1N0Y8", "fc-01M8Y2ADGQ1SH6AGTTCM91J9RG", "fc-01M8Y3HC8N7GXT49YYC4GZVBBR" ]:
               try:
                   modal.FunctionCall.from_id(stale_id).cancel()
                   print("CANCELLED_STALE_QUEUED_CALL=" + stale_id, flush=True)
               except Exception as exc:
                   print("STALE_CALL_ALREADY_FINISHED=" + stale_id + " " + repr(exc), flush=True)
           call = modal.FunctionCall.from_id("fc-01M8YCTFX09ABRFJFVA2J5B721")
-          print("ACTIVE_RECAP_CALL=" + repr(call.get(timeout=0)), flush=True)
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           worker = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
           for attempt in range(6):
