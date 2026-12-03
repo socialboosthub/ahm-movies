@@ -231,7 +231,7 @@ async def build_visual_timeline(movie,duration):
   print("AHM_VISUAL_TIMELINE_SKIPPED","missing GROQ_API_KEY",flush=True)
   return []
  directory=Path(tempfile.mkdtemp(prefix="ahm-visual-index-"))
- frame_cap=360
+ frame_cap=120
  interval=max(8.0,float(duration)/frame_cap)
  pattern=directory/"frame_%04d.jpg"
  try:
@@ -242,9 +242,9 @@ async def build_visual_timeline(movie,duration):
    return []
   import base64
   timeline=[]
-  model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
-  for offset in range(0,len(frames),6):
-   batch=frames[offset:offset+6]
+  model=os.getenv("VISION_MODEL","qwen/qwen3.8-27b")
+  for offset in range(0,len(frames),3):
+   batch=frames[offset:offset+3]
    content=[{"type":"text","text":"Describe the visible movie events in each numbered frame. Return JSON only as {\"frames\":[{\"index\":0,\"description\":\"specific visible people, actions, objects and setting; do not infer unseen events\"}]}. Include one entry for every image, using its image index. Be concise and distinguish what is actually visible. These images are in chronological order."}]
    for j,path in enumerate(batch):
     content.append({"type":"text","text":f"FRAME {j} | approximate movie timestamp {((offset+j)*interval):.1f} seconds"})
@@ -275,7 +275,7 @@ async def build_visual_timeline(movie,duration):
        timeline.append({"timestamp":round((offset+index)*interval,1),"visual":description[:200]})
    except Exception as exc:
     print("AHM_VISUAL_TIMELINE_BATCH_FAILED",offset,type(exc).__name__,str(exc)[:220],flush=True)
-   await asyncio.sleep(1.2)
+   await asyncio.sleep(0.4)
   timeline.sort(key=lambda item:item["timestamp"])
   print("AHM_VISUAL_TIMELINE_READY","frames",len(timeline),"sampled",len(frames),"frame_cap",frame_cap,"interval_seconds",round(interval,1),flush=True)
   return timeline
@@ -509,7 +509,7 @@ async def visually_match_scene(movie,scene,duration):
   scene["source_end"]=min(duration,fallback+18)
   print("AHM_VISUAL_MATCH_SKIPPED_ROLLBACK",base,"to",fallback,"insufficient candidate frames",flush=True)
   return scene
- model=os.getenv("VISION_MODEL","meta-llama/llama-4-scout-17b-16e-instruct")
+ model=os.getenv("VISION_MODEL","qwen/qwen3.8-27b")
  content=[{"type":"text","text":"You are checking movie recap footage. Narration: "+str(scene.get("narration",""))+"\\nChoose a candidate ONLY if it visibly supports the specific action, person, object or setting in the narration. A similar mood or unrelated character is NOT a match. If none of these frames clearly supports the narration, return best=-1 and explain why; do not guess. Reply ONLY JSON with fields best (integer index, or -1 for no match) and reason. Candidate timestamps: "+", ".join(f"{i}={t:.1f}s" for i,(t,_) in enumerate(candidates))}]
  for _,url in candidates:
   content.append({"type":"image_url","image_url":{"url":url}})
