@@ -1,7 +1,7 @@
 # Poll latest staging recap state.
 # Refresh staging status and expose the saved worker error.
 # Re-export the staging job snapshot when this workflow is updated.
-# Poll current staging recap state for existing source job eaac78568f594a0ea039a104f2b4d8af.
+# Poll current staging recap state for existing source job 0980c4a555374989a0785d494be55c83.
 name: Export AHM Movies story evidence
 
 on:
@@ -11,7 +11,7 @@ on:
         description: Completed full-movie job ID
         required: true
         type: string
-        default: eaac78568f594a0ea039a104f2b4d8af
+        default: 0980c4a555374989a0785d494be55c83
   push:
     branches:
       - main
@@ -28,7 +28,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id || 'eaac78568f594a0ea039a104f2b4d8af' }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || '0980c4a555374989a0785d494be55c83' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
           import json, os, time, modal
           job_id = os.environ["MOVIE_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          call = modal.FunctionCall.from_id("fc-01M8Y3HC8N7GXT49YYC4GZVBBR")
+          call = modal.FunctionCall.from_id("fc-01M8Y45JT1V7TJQJC2TT6P8K7W")
           deadline = time.time() + 480
           result = {}
           while time.time() < deadline:
