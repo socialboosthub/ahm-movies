@@ -1,0 +1,47 @@
+name: Run AHM Movies staging contact-sheet diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Existing completed full-movie job ID to inspect"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-movie:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Modal SDK
+        run: python -m pip install --upgrade modal
+
+      - name: Queue contact-sheet inspection on staging
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          python - <<'PY'
+          import os
+          import modal
+
+          job_id = os.environ["JOB_ID"].strip()
+          if len(job_id) != 32 or any(c not in "0123456789abcdef" for c in job_id.lower()):
+              raise SystemExit("Invalid job ID: expected 32 hexadecimal characters")
+
+          fn = modal.Function.from_name(
+              "ahm-movies-worker-staging",
+              "create_movie_contact_sheet",
+          )
+          call = fn.spawn(job_id)
+          print(f"Queued staging contact-sheet inspection. Modal call ID: {call.object_id}")
+          PY
