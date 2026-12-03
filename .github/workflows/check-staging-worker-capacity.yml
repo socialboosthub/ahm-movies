@@ -39,8 +39,15 @@ jobs:
                   print("STALE_CALL_ALREADY_FINISHED=" + stale_id + " " + repr(exc), flush=True)
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           worker = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
+          status_call = fn.spawn("dd5470c55c9f4fb89e6f9d7a9df41c6c")
           for attempt in range(6):
-              job = fn.remote("dd5470c55c9f4fb89e6f9d7a9df41c6c")
+              print("WORKER_CAPACITY=" + repr(worker.get_current_stats()), flush=True)
+              try:
+                  job = status_call.get(timeout=20)
+              except TimeoutError:
+                  print("STATUS_CHECK_TIMEOUT=" + str(attempt + 1), flush=True)
+                  time.sleep(20)
+                  continue
               print("NEW_RECAP_CHECK=" + repr({
                   "attempt": attempt + 1,
                   "status": job.get("status"),
@@ -51,7 +58,6 @@ jobs:
                   "timeline_count": len(job.get("visual_timeline") or []),
                   "episodes": job.get("episodes"),
               }), flush=True)
-              print("WORKER_CAPACITY=" + repr(worker.get_current_stats()), flush=True)
               if job.get("status") in ("completed", "complete", "failed", "error"):
                   break
               time.sleep(20)
