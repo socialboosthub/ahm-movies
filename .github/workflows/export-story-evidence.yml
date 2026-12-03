@@ -1,0 +1,55 @@
+name: Export AHM Movies story evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Completed full-movie job ID
+        required: true
+        type: string
+        default: e78070c6a49c4a1bb7918f5a7606a51f
+
+permissions:
+  contents: read
+
+jobs:
+  export-story-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      MOVIE_JOB_ID: ${{ inputs.job_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/intelligent-movie-director
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate
+        shell: bash
+        run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+          [[ "$MOVIE_JOB_ID" =~ ^[a-f0-9]{32}$ ]]
+      - name: Export saved story and timeline from staging
+        run: |
+          python -m pip install --upgrade modal
+          python - <<'PY'
+          import json, os, modal
+          job_id = os.environ["MOVIE_JOB_ID"]
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          result = fn.remote(job_id)
+          os.makedirs("story-evidence", exist_ok=True)
+          with open("story-evidence/story-review.json", "w", encoding="utf-8") as f:
+              json.dump(result, f, ensure_ascii=False, indent=2)
+          print("STORY_EVIDENCE_EXPORTED", job_id, "status", result.get("status"))
+          print("SCENES", len((result.get("recap_script") or {}).get("segments") or []))
+          print("TIMELINE_FRAMES", len(result.get("visual_timeline") or []))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahm-movies-story-evidence
+          path: story-evidence/story-review.json
+          retention-days: 2
