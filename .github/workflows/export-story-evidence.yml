@@ -7,7 +7,7 @@ on:
         description: Completed full-movie job ID
         required: true
         type: string
-        default: 4f0cb59d2e70496d843a913b38e8e426
+        default: b04fa5fa1da8435abcd82c81a8ceff5f
   push:
     branches:
       - main
@@ -24,7 +24,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id || '4f0cb59d2e70496d843a913b38e8e426' }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || 'b04fa5fa1da8435abcd82c81a8ceff5f' }}
     steps:
       - uses: actions/checkout@v4
         with:
