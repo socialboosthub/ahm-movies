@@ -1,0 +1,35 @@
+name: Check AHM Movies staging worker capacity
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/intelligent-movie-director
+    paths:
+      - ".github/workflows/check-staging-worker-capacity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+          python -m pip install --upgrade modal
+      - name: Read Modal function capacity
+        run: |
+          python - <<'PY'
+          import modal
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
+          print("PROCESS_MOVIE_STATS=" + repr(fn.get_current_stats()), flush=True)
+          PY
