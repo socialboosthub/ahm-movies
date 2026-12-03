@@ -1,0 +1,45 @@
+name: Start fresh AHM Movies staging recap
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_job_id:
+        description: Existing full-movie upload job to reuse without modifying it
+        required: true
+        type: string
+        default: e78070c6a49c4a1bb7918f5a7606a51f
+
+permissions:
+  contents: read
+
+jobs:
+  start-fresh-staging-recap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      SOURCE_JOB_ID: ${{ inputs.source_job_id }}
+    steps:
+      - name: Validate source job and credentials
+        shell: bash
+        run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+          [[ "$SOURCE_JOB_ID" =~ ^[a-f0-9]{32}$ ]]
+      - name: Install Modal client
+        run: python -m pip install --upgrade modal
+      - name: Queue a new recap on the staging app only
+        run: |
+          python - <<'PY'
+          import os, json, modal
+          source_id = os.environ["SOURCE_JOB_ID"]
+          fn = modal.Function.from_name(
+              "ahm-movies-worker-staging",
+              "start_fresh_staging_recap",
+          )
+          result = fn.remote(source_id)
+          print("FRESH_STAGING_RECAP_RESULT=" + json.dumps(result))
+          if not result.get("ok") or not result.get("new_job_id"):
+              raise SystemExit("Staging recap was not queued.")
+          PY
