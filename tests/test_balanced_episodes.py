@@ -107,7 +107,7 @@ class BalancedEpisodeTests(unittest.TestCase):
             if isinstance(node, ast.AsyncFunctionDef) and node.name == "visually_match_scene"
         )
         verifier_source = ast.get_source_segment(source_text, verifier)
-        self.assertIn("offsets=[-24,-12,-6,0,6,12,24]", verifier_source)
+        self.assertIn("offsets=[-12,0,12]", verifier_source)
         self.assertIn('scene["timeline_source_start"]=start', director_source)
         self.assertIn('fallback=float(scene.get("timeline_source_start",story_anchor))', verifier_source)
         self.assertNotIn('fallback=float(scene.get("planned_source_start",base))', verifier_source)
