@@ -155,12 +155,14 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
  fallback=os.getenv("LLM_TEXT_FALLBACK_MODEL","openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
  if not isinstance(schema,dict) or not schema:raise RuntimeError("A strict JSON schema is required for recap generation.")
  models=[]
- for candidate in (primary,fallback):
+ alternate=os.getenv("LLM_ALTERNATE_MODEL","qwen/qwen3.8-27b").strip() or "qwen/qwen3.8-27b"
+ for candidate in (primary,alternate,fallback):
   if candidate and candidate not in models:models.append(candidate)
  last_error=None
  schema_instruction=" Follow this JSON schema exactly and return one JSON object only: "+json.dumps(schema,separators=(",",":"),ensure_ascii=False)
  async with httpx.AsyncClient(timeout=300) as client:
   for model in models:
+   model_daily_limited=False
    # Some Groq model deployments reject strict json_schema with an opaque
    # json_validate_failed response. Retry that same model in JSON-object mode,
    # then use the configured fallback model if necessary. Validate locally.
@@ -188,9 +190,18 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
         continue
        break
       if r.status_code in (429,500,502,503,504):
+       if r.status_code==429:
+        try:rate_error=r.json().get("error",{})
+        except Exception:rate_error={}
+        rate_message=str(rate_error.get("message",""))
+        if "tokens per day" in rate_message.lower() or "tpd" in rate_message.lower():
+         last_error=RuntimeError(f"Groq daily token allowance reached for {model} ({schema_name}): {rate_message[:700]}")
+         model_daily_limited=True
+         print("GROQ_MODEL_DAILY_LIMIT_SKIP",model,schema_name,flush=True)
+         break
        if attempt<3:
         retry=r.headers.get("retry-after")
-        try:delay=max(1,min(120,float(retry))) if retry else min(60,5*(2**attempt))
+        try:delay=max(1,min(900,float(retry))) if retry else min(60,5*(2**attempt))
         except (ValueError,TypeError):delay=min(60,5*(2**attempt))
         print("GROQ_RECAP_RETRY",model,schema_name,"status",r.status_code,"wait",int(delay),flush=True)
         await asyncio.sleep(delay)
@@ -209,8 +220,13 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
       last_error=exc
       print("GROQ_RECAP_ATTEMPT_FAILED",model,schema_name,output_mode,type(exc).__name__,str(exc)[:500],flush=True)
       break
+    if model_daily_limited:
+     break
     if output_mode=="json_schema" and last_error:
      print("GROQ_RECAP_SWITCHING_TO_JSON_OBJECT",model,schema_name,flush=True)
+   if model_daily_limited:
+    print("GROQ_SWITCHING_AFTER_DAILY_LIMIT",model,schema_name,flush=True)
+    continue
    print("GROQ_SWITCHING_RECAP_MODEL",model,schema_name,flush=True)
  if last_error:raise last_error
  raise RuntimeError("Groq is temporarily unavailable after structured-output retries.")
