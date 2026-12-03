@@ -1,4 +1,4 @@
-name: Check AHM Movies staging worker capacity
+name: Check AHM Movies staging recap status
 
 on:
   workflow_dispatch:
@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  capacity:
+  status:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -22,14 +22,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: |
+      - name: Install Modal
+        run: |
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
           python -m pip install --upgrade modal
-      - name: Read Modal function capacity
+      - name: Read both staging recap jobs
         run: |
           python - <<'PY'
           import modal
-          fn = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
-          print("PROCESS_MOVIE_STATS=" + repr(fn.get_current_stats()), flush=True)
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          for job_id in (
+              "188272e2ac2a43e18955df37f228f182",
+              "0bfed77e0a56459d86078bdb5bad4da3",
+          ):
+              job = fn.remote(job_id)
+              print("RECAP_STATUS=" + repr({
+                  "job_id": job_id,
+                  "status": job.get("status"),
+                  "stage": job.get("stage"),
+                  "progress": job.get("progress"),
+                  "error": job.get("error"),
+                  "diagnostics": job.get("visual_diagnostics"),
+                  "episodes": job.get("episodes"),
+              }), flush=True)
           PY
