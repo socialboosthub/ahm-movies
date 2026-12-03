@@ -53,8 +53,8 @@ worker_secrets = [modal.Secret.from_name("ahm-movies-secrets")]
 @app.function(
     image=worker_image,
     secrets=worker_secrets,
-    cpu=2,
-    memory=8192,
+    cpu=1,
+    memory=4096,
     timeout=86400,
     max_containers=1,
 )
