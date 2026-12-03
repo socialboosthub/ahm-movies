@@ -8,6 +8,11 @@ on:
         required: true
         type: string
         default: e78070c6a49c4a1bb7918f5a7606a51f
+  push:
+    branches:
+      - feature/intelligent-movie-director
+    paths:
+      - ".github/workflows/run-staging-contact-sheet.yml"
 
 permissions:
   contents: read
@@ -24,7 +29,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id }}
+      MOVIE_JOB_ID: ${{ inputs.job_id || 'e78070c6a49c4a1bb7918f5a7606a51f' }}
     steps:
       - name: Check out development branch
         uses: actions/checkout@v4
