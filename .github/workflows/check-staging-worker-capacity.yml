@@ -1,4 +1,4 @@
-name: Check AHM Movies staging recap status
+name: Unblock and check AHM Movies staging recap
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  status:
+  unblock:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -27,16 +27,24 @@ jobs:
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
           python -m pip install --upgrade modal
-      - name: Read both staging recap jobs
+      - name: Cancel stale queued recap and inspect live jobs
         run: |
           python - <<'PY'
           import modal
-          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          stale_call = "fc-01M8Y45JT1V7TJQJC2TT6P8K7W"
+          try:
+              modal.FunctionCall.from_id(stale_call).cancel()
+              print("STALE_QUEUED_CALL_CANCELLED=" + stale_call, flush=True)
+          except Exception as exc:
+              print("STALE_CALL_CANCEL_RESULT=" + repr(exc), flush=True)
+          process = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
+          print("PROCESS_MOVIE_STATS=" + repr(process.get_current_stats()), flush=True)
+          review = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           for job_id in (
               "188272e2ac2a43e18955df37f228f182",
               "0bfed77e0a56459d86078bdb5bad4da3",
           ):
-              job = fn.remote(job_id)
+              job = review.remote(job_id)
               print("RECAP_STATUS=" + repr({
                   "job_id": job_id,
                   "status": job.get("status"),
