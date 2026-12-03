@@ -1,4 +1,4 @@
-name: Inspect AHM Movies recap processing progress
+name: Check AHM Movies recap status
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  inspect:
+  status:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -27,20 +27,13 @@ jobs:
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
           python -m pip install --upgrade modal
-      - name: Fetch current recap status and worker logs
+      - name: Read primary recap status
         run: |
           python - <<'PY'
           import modal
-          call = modal.FunctionCall.from_id("fc-01M8YABHAMCY2Z6E85X0S1N0Y8")
-          try:
-              print("PRIMARY_CALL_RESULT=" + repr(call.get(timeout=0)), flush=True)
-          except Exception as exc:
-              print("PRIMARY_CALL_PENDING=" + repr(exc), flush=True)
-          for entry in call.logs.tail(entries=120):
-              print("PRIMARY_WORKER_LOG=" + entry.message, flush=True)
-          review = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          job = review.remote("188272e2ac2a43e18955df37f228f182")
-          print("PRIMARY_RECAP_STATE=" + repr({
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          job = fn.remote("188272e2ac2a43e18955df37f228f182")
+          print("PRIMARY_RECAP_STATUS=" + repr({
               "status": job.get("status"),
               "stage": job.get("stage"),
               "progress": job.get("progress"),
