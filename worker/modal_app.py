@@ -112,6 +112,31 @@ def get_movie_contact_sheet_url(job_id: str):
 
 
 @app.function(
+    image=worker_image,
+    secrets=worker_secrets,
+    cpu=1,
+    memory=2048,
+    timeout=300,
+)
+def get_movie_story_review(job_id: str):
+    """Export saved recap script and visual timeline for review."""
+    from movie_api import load_job
+    job = load_job(job_id, refresh=True)
+    if not job:
+        raise RuntimeError("Movie job not found.")
+    return {
+        "job_id": job_id,
+        "status": job.get("status"),
+        "stage": job.get("stage"),
+        "detected_language": job.get("detected_language"),
+        "transcript_segments": job.get("transcript_segments"),
+        "recap_script": job.get("recap_script"),
+        "visual_timeline": job.get("visual_timeline"),
+        "visual_diagnostics": job.get("visual_diagnostics"),
+    }
+
+
+@app.function(
     image=api_image,
     secrets=worker_secrets,
     cpu=1,
