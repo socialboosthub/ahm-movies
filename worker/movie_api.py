@@ -152,7 +152,7 @@ async def ask(prompt,system="You are a faithful movie-story analyst. Never inven
  if not key:raise RuntimeError("GROQ_API_KEY is missing from the worker environment.")
  url=os.getenv("LLM_BASE_URL","https://api.groq.com/openai/v1").rstrip("/")+"/chat/completions"
  primary=os.getenv("LLM_MODEL","openai/gpt-oss-20b").strip() or "openai/gpt-oss-20b"
- fallback=os.getenv("LLM_FALLBACK_MODEL","qwen/qwen3.8-27b").strip() or "qwen/qwen3.8-27b"
+ fallback=os.getenv("LLM_TEXT_FALLBACK_MODEL","openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
  if not isinstance(schema,dict) or not schema:raise RuntimeError("A strict JSON schema is required for recap generation.")
  models=[]
  for candidate in (primary,fallback):
