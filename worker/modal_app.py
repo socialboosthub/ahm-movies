@@ -114,7 +114,7 @@ def get_movie_contact_sheet_url(job_id: str):
 
 
 @app.function(
-    image=worker_image,
+    image=api_image,
     secrets=worker_secrets,
     cpu=1,
     memory=2048,
