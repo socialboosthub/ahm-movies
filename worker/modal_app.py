@@ -130,6 +130,7 @@ def get_movie_story_review(job_id: str):
         "job_id": job_id,
         "status": job.get("status"),
         "stage": job.get("stage"),
+        "error": job.get("error"),
         "detected_language": job.get("detected_language"),
         "transcript_segments": job.get("transcript_segments"),
         "recap_script": job.get("recap_script"),
