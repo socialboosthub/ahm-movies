@@ -119,6 +119,7 @@ def get_movie_contact_sheet_url(job_id: str):
     cpu=1,
     memory=2048,
     timeout=300,
+    max_containers=4,
 )
 def get_movie_story_review(job_id: str):
     """Export saved recap script and visual timeline for review."""
