@@ -14,11 +14,11 @@ permissions:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 5
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      RECAP_JOB_ID: "188272e2ac2a43e18955df37f228f182"
+      RECAP_JOB_ID: "2b37a2cb07914330b70f74ad195eae11"
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -37,7 +37,10 @@ jobs:
 
           job_id = os.environ["RECAP_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          for attempt in range(720):
+          call = modal.FunctionCall.from_id("fc-01M8YCTFX09ABRFJFVA2J5B721")
+          for entry in call.logs.tail(entries=100):
+              print("NEW_WORKER_LOG=" + entry.message, flush=True)
+          for attempt in range(1):
               try:
                   job = fn.remote(job_id)
                   status = job.get("status")
@@ -57,7 +60,7 @@ jobs:
                       break
               except Exception as exc:
                   print("RECAP_MONITOR_READ_ERROR=" + repr(exc), flush=True)
-              time.sleep(30)
+              time.sleep(1)
           else:
               raise SystemExit("Monitoring window ended before recap reached a terminal state.")
           PY
