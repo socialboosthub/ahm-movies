@@ -49,6 +49,17 @@ jobs:
           import json, os, modal
           job_id = os.environ["MOVIE_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          call_id = "fc-01M8Y2ADGQ1SH6AGTTCM91J9RG"
+          call = modal.FunctionCall.from_id(call_id)
+          print("MODAL_CALL_LOGS_BEGIN")
+          for entry in call.logs.tail(entries=100):
+              print(entry.timestamp, entry.source, entry.message, end="")
+          print("\\nMODAL_CALL_LOGS_END")
+          try:
+              call_result = call.get(timeout=0)
+              print("MODAL_CALL_RESULT", json.dumps(call_result, default=str))
+          except Exception as exc:
+              print("MODAL_CALL_NOT_FINISHED", type(exc).__name__, str(exc)[:1000])
           result = fn.remote(job_id)
           os.makedirs("story-evidence", exist_ok=True)
           with open("story-evidence/story-review.json", "w", encoding="utf-8") as f:
