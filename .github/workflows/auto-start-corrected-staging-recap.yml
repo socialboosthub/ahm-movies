@@ -1,3 +1,4 @@
+# Retry after reducing the staging worker to 1 CPU and 4 GB RAM.
 # Retry after staging worker resource reduction.
 name: Automatically start corrected AHM Movies staging recap
 
