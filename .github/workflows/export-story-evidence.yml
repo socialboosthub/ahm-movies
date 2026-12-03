@@ -46,28 +46,39 @@ jobs:
         run: |
           python -m pip install --upgrade modal
           python - <<'PY'
-          import json, os, modal
+          import json, os, time, modal
           job_id = os.environ["MOVIE_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          call_id = "fc-01M8Y2ADGQ1SH6AGTTCM91J9RG"
-          call = modal.FunctionCall.from_id(call_id)
-          print("MODAL_CALL_LOGS_BEGIN")
-          for entry in call.logs.tail(entries=100):
-              print(entry.timestamp, entry.source, entry.message, end="")
-          print("\\nMODAL_CALL_LOGS_END")
-          try:
-              call_result = call.get(timeout=0)
-              print("MODAL_CALL_RESULT", json.dumps(call_result, default=str))
-          except Exception as exc:
-              print("MODAL_CALL_NOT_FINISHED", type(exc).__name__, str(exc)[:1000])
-          result = fn.remote(job_id)
+          call = modal.FunctionCall.from_id("fc-01M8Y2ADGQ1SH6AGTTCM91J9RG")
+          deadline = time.time() + 480
+          result = {}
+          while time.time() < deadline:
+              try:
+                  result = fn.remote(job_id)
+              except Exception as exc:
+                  print("STORY_REVIEW_READ_ERROR", type(exc).__name__, str(exc)[:700], flush=True)
+                  time.sleep(20)
+                  continue
+              print("STAGING_RECAP_STATUS", result.get("status"), "STAGE", result.get("stage"), "ERROR", result.get("error"), flush=True)
+              print("SCENES", len((result.get("recap_script") or {}).get("segments") or []), "TIMELINE", len(result.get("visual_timeline") or []), flush=True)
+              if result.get("status") in ("completed", "failed"):
+                  break
+              try:
+                  entries = call.logs.tail(entries=100)
+                  for entry in entries:
+                      print("PROCESS_LOG", entry.timestamp, entry.source, entry.message, end="", flush=True)
+              except Exception as exc:
+                  print("PROCESS_LOG_READ_ERROR", type(exc).__name__, str(exc)[:300], flush=True)
+              time.sleep(30)
           os.makedirs("story-evidence", exist_ok=True)
           with open("story-evidence/story-review.json", "w", encoding="utf-8") as f:
               json.dump(result, f, ensure_ascii=False, indent=2)
           print("STORY_EVIDENCE_EXPORTED", job_id, "status", result.get("status"))
           print("SCENES", len((result.get("recap_script") or {}).get("segments") or []))
           print("TIMELINE_FRAMES", len(result.get("visual_timeline") or []))
-          PY
+          if result.get("status") == "queued":
+              raise SystemExit("Worker remains queued after polling; see Modal call logs above.")
+          
       - uses: actions/upload-artifact@v4
         with:
           name: ahm-movies-story-evidence
