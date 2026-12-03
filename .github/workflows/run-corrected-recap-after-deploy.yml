@@ -1,0 +1,43 @@
+name: Run corrected AHM Movies staging recap after deploy
+
+on:
+  workflow_run:
+    workflows:
+      - Deploy AHM Movies staging worker
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  run-corrected-recap:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      SOURCE_JOB_ID: 1fcff3590e4542669d630def0442f04e
+    steps:
+      - name: Validate credentials and source job
+        shell: bash
+        run: |
+          test -n "$MODAL_TOKEN_ID"
+          test -n "$MODAL_TOKEN_SECRET"
+          [[ "$SOURCE_JOB_ID" =~ ^[a-f0-9]{32}$ ]]
+      - name: Install Modal client
+        run: python -m pip install --upgrade modal
+      - name: Start fresh recap on staging only
+        run: |
+          python - <<'PY'
+          import os, json, modal
+          fn = modal.Function.from_name(
+              "ahm-movies-worker-staging",
+              "start_fresh_staging_recap",
+          )
+          result = fn.remote(os.environ["SOURCE_JOB_ID"])
+          print("CORRECTED_STAGING_RECAP=" + json.dumps(result))
+          if not result.get("ok") or not result.get("new_job_id"):
+              raise SystemExit("Could not queue corrected staging recap.")
+          PY
