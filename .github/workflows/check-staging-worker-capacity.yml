@@ -1,4 +1,4 @@
-name: Check AHM Movies staging recap progress
+name: Monitor AHM Movies staging recap to completion
 
 on:
   workflow_dispatch:
@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  status:
+  monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -27,20 +27,35 @@ jobs:
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
           python -m pip install --upgrade modal
-      - name: Read primary recap progress
+      - name: Monitor primary recap until export
         run: |
           python - <<'PY'
-          import modal
+          import modal, time
+          job_id = "188272e2ac2a43e18955df37f228f182"
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          job = fn.remote("188272e2ac2a43e18955df37f228f182")
-          print("PRIMARY_RECAP_STATUS=" + repr({
-              "status": job.get("status"),
-              "stage": job.get("stage"),
-              "progress": job.get("progress"),
-              "error": job.get("error"),
-              "diagnostics": job.get("visual_diagnostics"),
-              "episodes": job.get("episodes"),
-              "script_scenes": len((job.get("recap_script") or {}).get("segments", [])),
-              "timeline_entries": len(job.get("visual_timeline") or []),
-          }), flush=True)
+          for attempt in range(120):
+              job = fn.remote(job_id)
+              status = job.get("status")
+              print("RECAP_PROGRESS=" + repr({
+                  "check": attempt + 1,
+                  "status": status,
+                  "stage": job.get("stage"),
+                  "progress": job.get("progress"),
+                  "error": job.get("error"),
+                  "diagnostics": job.get("visual_diagnostics"),
+                  "episodes": job.get("episodes"),
+                  "script_scenes": len((job.get("recap_script") or {}).get("segments", [])),
+                  "timeline_entries": len(job.get("visual_timeline") or []),
+              }), flush=True)
+              if status in ("completed", "complete"):
+                  episodes = job.get("episodes") or []
+                  if len(episodes) != 3:
+                      raise SystemExit("Job completed without exactly three downloadable episodes.")
+                  print("AHM_MOVIES_THREE_PART_EXPORTS_READY=" + repr(episodes), flush=True)
+                  break
+              if status in ("failed", "error"):
+                  raise SystemExit("Recap processing failed: " + str(job.get("error")))
+              time.sleep(30)
+          else:
+              raise SystemExit("Monitoring window ended before all three parts were exported.")
           PY
