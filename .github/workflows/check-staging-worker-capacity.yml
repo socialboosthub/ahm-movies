@@ -39,7 +39,7 @@ jobs:
                   print("STALE_CALL_ALREADY_FINISHED=" + stale_id + " " + repr(exc), flush=True)
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           worker = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
-          status_call = fn.spawn("dd5470c55c9f4fb89e6f9d7a9df41c6c")
+          status_call = fn.spawn("c46bc397f0574117b97abf78711da6e0")
           for attempt in range(6):
               print("WORKER_CAPACITY=" + repr(worker.get_current_stats()), flush=True)
               try:
