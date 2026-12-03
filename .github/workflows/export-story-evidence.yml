@@ -1,7 +1,7 @@
 # Poll latest staging recap state.
 # Refresh staging status and expose the saved worker error.
 # Re-export the staging job snapshot when this workflow is updated.
-# Refresh check for existing source job 65481f8196e440df8b7bf1b5d3451d7d.
+# Poll current staging recap state for existing source job 65481f8196e440df8b7bf1b5d3451d7d.
 name: Export AHM Movies story evidence
 
 on:
