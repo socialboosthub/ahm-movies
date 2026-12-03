@@ -40,7 +40,7 @@ jobs:
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           worker = modal.Function.from_name("ahm-movies-worker-staging", "process_movie")
           for attempt in range(6):
-              job = fn.remote("2b37a2cb07914330b70f74ad195eae11")
+              job = fn.remote("dd5470c55c9f4fb89e6f9d7a9df41c6c")
               print("NEW_RECAP_CHECK=" + repr({
                   "attempt": attempt + 1,
                   "status": job.get("status"),
