@@ -31,11 +31,11 @@ jobs:
         run: |
           python - <<'PY'
           import modal
-          call = modal.FunctionCall.from_id("fc-01M8YABHAMCY2Z6E85X0S1N0Y8")
+          call = modal.FunctionCall.from_id("fc-01M8YCTFX09ABRFJFVA2J5B721")
           for entry in call.logs.tail(entries=180):
               print("PRIMARY_WORKER_LOG=" + entry.message, flush=True)
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          job = fn.remote("188272e2ac2a43e18955df37f228f182")
+          job = fn.remote("2b37a2cb07914330b70f74ad195eae11")
           print("PRIMARY_RECAP_STATE=" + repr({
               "status": job.get("status"),
               "stage": job.get("stage"),
