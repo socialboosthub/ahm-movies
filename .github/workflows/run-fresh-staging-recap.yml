@@ -23,6 +23,7 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       SOURCE_JOB_ID: "1fcff3590e4542669d630def0442f04e"
+      OLD_MODAL_CALL_ID: "fc-01M8YABHAMCY2Z6E85X0S1N0Y8"
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -40,6 +41,14 @@ jobs:
           import os
           import modal
 
+          old_call_id = os.environ.get("OLD_MODAL_CALL_ID", "").strip()
+          if old_call_id:
+              try:
+                  old_call = modal.FunctionCall.from_id(old_call_id)
+                  old_call.cancel()
+                  print("CANCELLED_PREVIOUS_RATE_LIMITED_CALL=" + old_call_id, flush=True)
+              except Exception as exc:
+                  print("PREVIOUS_CALL_ALREADY_FINISHED_OR_UNAVAILABLE=" + repr(exc), flush=True)
           source_job_id = os.environ["SOURCE_JOB_ID"]
           fn = modal.Function.from_name(
               "ahm-movies-worker-staging",
