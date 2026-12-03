@@ -17,7 +17,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      SOURCE_JOB_ID: e78070c6a49c4a1bb7918f5a7606a51f
+      SOURCE_JOB_ID: 1fcff3590e4542669d630def0442f04e
     steps:
       - name: Validate credentials and source job ID
         shell: bash
