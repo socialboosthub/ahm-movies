@@ -1,13 +1,7 @@
-name: Run AHM Movies staging contact-sheet diagnostic
+name: Run fresh AHM Movies staging recap from saved upload
 
 on:
   workflow_dispatch:
-    inputs:
-      job_id:
-        description: Existing full-movie job ID to inspect
-        required: true
-        type: string
-        default: e78070c6a49c4a1bb7918f5a7606a51f
   push:
     branches:
       - feature/intelligent-movie-director
@@ -18,52 +12,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: ahm-movies-staging-contact-sheet
+  group: ahm-movies-fresh-staging-recap
   cancel-in-progress: false
 
 jobs:
-  inspect-staging-movie:
-    name: Queue contact-sheet inspection on staging
+  queue-recap:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      MOVIE_JOB_ID: ${{ inputs.job_id || 'e78070c6a49c4a1bb7918f5a7606a51f' }}
+      SOURCE_JOB_ID: "1fcff3590e4542669d630def0442f04e"
     steps:
-      - name: Check out development branch
-        uses: actions/checkout@v4
-        with:
-          ref: feature/intelligent-movie-director
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Verify credentials and job ID
-        shell: bash
+      - name: Verify Modal credentials
         run: |
           test -n "$MODAL_TOKEN_ID"
           test -n "$MODAL_TOKEN_SECRET"
-          [[ "$MOVIE_JOB_ID" =~ ^[a-f0-9]{32}$ ]]
-
       - name: Install Modal client
         run: python -m pip install --upgrade modal
-
-      - name: Queue diagnostic on the deployed staging function
+      - name: Queue recap from existing R2 upload
         run: |
           python - <<'PY'
           import os
           import modal
 
-          job_id = os.environ["MOVIE_JOB_ID"]
-          function = modal.Function.from_name(
+          source_job_id = os.environ["SOURCE_JOB_ID"]
+          fn = modal.Function.from_name(
               "ahm-movies-worker-staging",
-              "create_movie_contact_sheet",
+              "start_fresh_staging_recap",
           )
-          call = function.spawn(job_id)
-          print("STAGING_DIAGNOSTIC_QUEUED")
-          print("JOB_ID=" + job_id)
-          print("MODAL_CALL_ID=" + str(getattr(call, "object_id", "queued")))
+          result = fn.remote(source_job_id)
+          print("FRESH_STAGING_RECAP_RESULT=" + repr(result))
+          if not result.get("ok") or not result.get("new_job_id"):
+              raise SystemExit("Staging recap was not queued successfully.")
           PY
