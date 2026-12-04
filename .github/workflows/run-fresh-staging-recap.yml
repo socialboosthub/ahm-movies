@@ -7,6 +7,7 @@ on:
       - feature/intelligent-movie-director
     paths:
       - ".github/workflows/run-fresh-staging-recap.yml"
+      - "worker/movie_api.py"
 
 permissions:
   contents: read
@@ -39,6 +40,8 @@ jobs:
           python - <<'PY'
           import os, time, modal
 
+          # Allow the staging deployment triggered by the same commit to finish.
+          time.sleep(90)
           source_job_id = os.environ["SOURCE_JOB_ID"]
           queue_fn = modal.Function.from_name(
               "ahm-movies-worker-staging",
