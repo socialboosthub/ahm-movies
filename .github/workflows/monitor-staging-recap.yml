@@ -55,6 +55,7 @@ jobs:
                       print("RECAP_DIAGNOSTICS=" + repr(job.get("visual_diagnostics")), flush=True)
                       print("RECAP_SCRIPT_PRESENT=" + str(bool(job.get("recap_script"))), flush=True)
                       print("RECAP_TIMELINE_ENTRIES=" + str(len(job.get("visual_timeline") or [])), flush=True)
+                      print("RECAP_EPISODES=" + repr([{ "part": e.get("part"), "duration": e.get("duration"), "download_url": e.get("download_url") } for e in (job.get("episodes") or [])]), flush=True)
                       if status in ("failed", "error"):
                           raise SystemExit("Recap job ended with an error.")
                       break
