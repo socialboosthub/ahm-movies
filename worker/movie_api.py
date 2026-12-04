@@ -314,6 +314,7 @@ async def build_visual_timeline(movie,duration):
  finally:
   shutil.rmtree(directory,ignore_errors=True)
 
+# Story director v2: visual evidence is now included in factual story reconstruction.
 async def plan_recap(rows,duration,settings,visual_timeline=None):
  chunks=[];buf=[];size=0
  for row in rows:
