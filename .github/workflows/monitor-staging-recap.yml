@@ -14,7 +14,7 @@ permissions:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 360
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -40,7 +40,7 @@ jobs:
           call = modal.FunctionCall.from_id("fc-01M8YMJ5BJ107HEWCX36K9EFZ2")
           for entry in call.logs.tail(entries=100):
               print("NEW_WORKER_LOG=" + entry.message, flush=True)
-          for attempt in range(10):
+          for attempt in range(720):
               try:
                   job = fn.remote(job_id)
                   status = job.get("status")
