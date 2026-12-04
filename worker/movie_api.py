@@ -484,7 +484,7 @@ NARRATION LENGTH REPAIR: Previous episode word totals were {wc}. Keep each episo
  generic_patterns=("new layer of complexity","looming threats for the future","looming threats","things are about to change","little does he know","more than meets the eye","a twist of fate","the situation becomes more complicated","everything is about to change","a series of events","dark secrets begin to emerge","the stakes are higher than ever","what happens next will change everything","a shocking turn of events")
  for index,scene in enumerate(valid,1):
   narration=str(scene.get("narration","")).strip()
-  sentence_count=len([part for part in re.split(r"(?<=[.!?])\\s+",narration) if part.strip()])
+  sentence_count=len([part for part in re.split(r"(?<=[.!?])\s+",narration) if part.strip()])
   if len(narration.split())<22 or len(narration.split())>75 or narration[-1:] not in ".!?" or sentence_count<2:
    raise RuntimeError(f"Story quality gate: scene {index} is incomplete, fragmentary or outside the 22-75 word range. No video exported.")
   if any(phrase in narration.lower() for phrase in generic_patterns):
