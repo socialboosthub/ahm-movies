@@ -27,7 +27,7 @@ jobs:
         run: |
           python - <<'PY'
           import modal, json
-          job_id = "c7594719748245519f8057a774d0a6bd"
+          job_id = "1ee080ca335341e6a126db1fb8a178a4"
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
           job = fn.remote(job_id)
           print("JOB_STATUS=" + str(job.get("status")))
