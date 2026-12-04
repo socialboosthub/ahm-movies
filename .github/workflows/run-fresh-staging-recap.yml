@@ -1,4 +1,4 @@
-name: Run fresh AHM Movies staging recap from saved upload
+name: Run and verify fresh AHM Movies staging recap from saved upload
 
 on:
   workflow_dispatch:
@@ -16,9 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  queue-recap:
+  queue-and-monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -34,20 +34,60 @@ jobs:
           test -n "$MODAL_TOKEN_SECRET"
       - name: Install Modal client
         run: python -m pip install --upgrade modal
-      - name: Queue recap from existing R2 upload
+      - name: Reprocess saved original and verify script and exports
         run: |
           python - <<'PY'
-          import os
-          import modal
+          import os, time, modal
 
-          # Reuse the existing original R2 upload. Do not cancel or modify earlier jobs.
           source_job_id = os.environ["SOURCE_JOB_ID"]
-          fn = modal.Function.from_name(
+          queue_fn = modal.Function.from_name(
               "ahm-movies-worker-staging",
               "start_fresh_staging_recap",
           )
-          result = fn.remote(source_job_id)
-          print("FRESH_STAGING_RECAP_RESULT=" + repr(result))
+          result = queue_fn.remote(source_job_id)
+          print("FRESH_STAGING_RECAP_RESULT=" + repr(result), flush=True)
           if not result.get("ok") or not result.get("new_job_id"):
               raise SystemExit("Staging recap was not queued successfully.")
+
+          job_id = result["new_job_id"]
+          review_fn = modal.Function.from_name(
+              "ahm-movies-worker-staging",
+              "get_movie_story_review",
+          )
+          for attempt in range(720):
+              job = review_fn.remote(job_id)
+              status = job.get("status")
+              print(
+                  f"RECAP_CHECK {attempt+1}/720 job={job_id} status={status} "
+                  f"stage={job.get('stage')} progress={job.get('progress')} "
+                  f"error={job.get('error')}",
+                  flush=True,
+              )
+              if status in ("completed", "complete", "failed", "error"):
+                  diagnostics = job.get("visual_diagnostics") or {}
+                  script = job.get("recap_script") or {}
+                  episodes = job.get("episodes") or []
+                  print("RECAP_FINAL_STATUS=" + str(status), flush=True)
+                  print("RECAP_DIAGNOSTICS=" + repr(diagnostics), flush=True)
+                  print("RECAP_SCRIPT_TITLE=" + str(script.get("title")), flush=True)
+                  print("RECAP_SCRIPT_SCENES=" + str(len(script.get("segments") or [])), flush=True)
+                  print("RECAP_EPISODES=" + repr([
+                      {"part": e.get("part"), "duration": e.get("duration"),
+                       "download_url": e.get("download_url")}
+                      for e in episodes
+                  ]), flush=True)
+                  if status not in ("completed", "complete"):
+                      raise SystemExit("Recap job ended with an error; no videos accepted.")
+                  counts = diagnostics.get("part_scene_counts") or {}
+                  words = int(diagnostics.get("narration_words") or 0)
+                  if len(episodes) != 3 or len(script.get("segments") or []) < 15:
+                      raise SystemExit("Script/export verification failed: expected 3 episodes and at least 15 scenes.")
+                  if words < 780 or any(int(counts.get(str(p), 0)) < 5 for p in (1, 2, 3)):
+                      raise SystemExit("Story coverage verification failed: narration or episode scene coverage is too low.")
+                  if int(diagnostics.get("timeline_entries") or 0) < 10:
+                      raise SystemExit("Visual evidence verification failed: insufficient original-frame samples.")
+                  break
+              time.sleep(30)
+          else:
+              raise SystemExit("Monitoring window ended before the recap reached a terminal state.")
           PY
