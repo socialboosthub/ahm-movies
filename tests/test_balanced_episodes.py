@@ -94,6 +94,8 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertIn("NARRATIVE ORDER IS IMPORTANT", planner_source)
         self.assertIn("You are the STORY WRITER", planner_source)
         self.assertIn("Name only central or recurring characters", planner_source)
+        self.assertIn("young viewer", planner_source)
+        self.assertIn("everyday words", planner_source)
         self.assertNotIn('valid.sort(key=lambda x:x["source_start"])', planner_source)
         schema_source = planner_source.split("recap_schema=", 1)[1].split(" def collect_valid", 1)[0]
         self.assertIn('"story_anchor"', schema_source)
@@ -116,8 +118,11 @@ class BalancedEpisodeTests(unittest.TestCase):
         self.assertIn("expanded_total>total_words+60", planner_source)
         self.assertIn("visual_timeline=visual_timeline[:360]", source_text)
         self.assertIn("visual_diagnostics=visual_counts", source_text)
-        self.assertIn("Style: Default,DejaVu Sans,28", source_text)
-        self.assertIn("while i<len(words) and len(group)<5:", source_text)
+        self.assertIn("Style: Default,DejaVu Sans,36", source_text)
+        self.assertIn("185,1", source_text)
+        self.assertIn("while i<len(words) and len(group)<4:", source_text)
+        self.assertIn("Visual quality gate failed", source_text)
+        self.assertIn("supported_scenes<minimum_supported", source_text)
         self.assertIn("seen_times=set()", verifier_source)
 
 
