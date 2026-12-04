@@ -1,0 +1,55 @@
+name: Inspect completed AHM Movies staging recap
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/intelligent-movie-director
+    paths:
+      - ".github/workflows/inspect-completed-recap.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade modal
+      - name: Read saved recap and export metadata
+        run: |
+          python - <<'PY'
+          import modal, json
+          job_id = "c7594719748245519f8057a774d0a6bd"
+          fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
+          job = fn.remote(job_id)
+          print("JOB_STATUS=" + str(job.get("status")))
+          print("JOB_STAGE=" + str(job.get("stage")))
+          print("DIAGNOSTICS=" + json.dumps(job.get("visual_diagnostics"), ensure_ascii=False))
+          print("EPISODE_COUNT=" + str(len(job.get("episodes") or [])))
+          for episode in job.get("episodes") or []:
+              print("EPISODE=" + json.dumps({
+                  "part": episode.get("part"),
+                  "title": episode.get("title"),
+                  "duration": episode.get("duration"),
+                  "download_url": episode.get("download_url")
+              }, ensure_ascii=False))
+          print("SCRIPT_TITLE=" + str((job.get("recap_script") or {}).get("title")))
+          for index, scene in enumerate((job.get("recap_script") or {}).get("segments") or []):
+              print("SCENE=" + json.dumps({
+                  "index": index + 1,
+                  "part": scene.get("part"),
+                  "event": scene.get("event"),
+                  "source_start": scene.get("source_start"),
+                  "source_end": scene.get("source_end"),
+                  "alignment": scene.get("visual_alignment_status"),
+                  "visual_check": scene.get("visual_check")
+              }, ensure_ascii=False))
+          PY
