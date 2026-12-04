@@ -759,6 +759,12 @@ async def process(job_id,payload):
   for index,scene in enumerate(recap["segments"]):
    await visually_match_scene(movie,scene,duration)
    update(job_id,stage=f"Visual matching · scene {index+1}/{total_visual_scenes}",progress=42+int((index+1)/total_visual_scenes*3))
+  # Never export a recap that merely looks "complete" while its footage mapping failed.
+  # At least 10 whole-movie visual samples and direct support for 65% of narration scenes are required.
+  supported_scenes=sum(1 for scene in recap["segments"] if scene.get("visual_alignment_status")=="matched_to_timeline" or scene.get("visual_check"))
+  minimum_supported=max(3,int(total_visual_scenes*0.65+0.999))
+  if len(visual_timeline or [])<10 or supported_scenes<minimum_supported:
+   raise RuntimeError(f"Visual quality gate failed: {len(visual_timeline or [])} timeline samples and {supported_scenes}/{total_visual_scenes} supported scenes; need at least 10 samples and {minimum_supported} supported scenes. No recap videos were exported.")
   (tmp/"recap_script.json").write_text(json.dumps(recap,ensure_ascii=False,indent=2),encoding="utf-8")
   clips={1:[],2:[],3:[]};clip_durations={1:[],2:[],3:[]};durations={1:0,2:0,3:0};voice_durations={1:0.0,2:0.0,3:0.0};total=len(recap["segments"])
   for i,scene in enumerate(recap["segments"]):
