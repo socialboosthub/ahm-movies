@@ -18,7 +18,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      RECAP_JOB_ID: "c7594719748245519f8057a774d0a6bd"
+      RECAP_JOB_ID: "1ee080ca335341e6a126db1fb8a178a4"
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -37,7 +37,7 @@ jobs:
 
           job_id = os.environ["RECAP_JOB_ID"]
           fn = modal.Function.from_name("ahm-movies-worker-staging", "get_movie_story_review")
-          call = modal.FunctionCall.from_id("fc-01M8ZHEZ9BM21BZKMVXV5TXFG7")
+          call = modal.FunctionCall.from_id("fc-01M909R7A17YCQB4X9NJ49RC8T")
           for entry in call.logs.tail(entries=100):
               print("NEW_WORKER_LOG=" + entry.message, flush=True)
           for attempt in range(720):
